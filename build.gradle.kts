@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.20"
 }
 
-group = "gr.motobruda"
+group = "gr.motobro"
 version = "1.0.0"
 
 dependencies {
@@ -26,19 +26,19 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "gr.motobruda.MainKt"
+        mainClass = "gr.motobro.MainKt"
 
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
-            packageName = "MotoBruda"
+            packageName = "MotoBro"
             packageVersion = "1.0.0"
             description = "Stock, invoices and sales for a small shop"
-            vendor = "MotoBruda"
+            vendor = "MotoBro"
             // The installer brings its own small Java, without these the databse doesn't open.
             modules("java.instrument", "java.sql", "jdk.unsupported")
 
             windows {
-                menuGroup = "MotoBruda"
+                menuGroup = "MotoBro"
                 perUserInstall = true
                 shortcut = true
                 upgradeUuid = "b3f6f1a2-8c4d-4e5f-9a7b-2d1c3e4f5a6b"

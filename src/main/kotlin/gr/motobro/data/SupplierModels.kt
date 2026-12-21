@@ -1,0 +1,85 @@
+package gr.motobro.data
+
+import java.time.LocalDate
+
+data class Supplier(
+    val id: Long,
+    val name: String,
+    val phone: String,
+    val notes: String,
+)
+
+data class SupplierWithBalance(
+    val supplier: Supplier,
+    val owedCents: Long,
+)
+
+enum class InvoiceStatus { UNPAID, PARTIAL, PAID }
+
+data class SupplierInvoice(
+    val id: Long,
+    val supplierId: Long,
+    val invoiceNumber: String,
+    val invoiceDate: LocalDate,
+    val dueDate: LocalDate?,
+    val amountCents: Long,
+    val vatRate: Int,
+    val notes: String,
+    val lines: List<InvoiceLine>,
+)
+
+data class SupplierInvoiceWithStatus(
+    val invoice: SupplierInvoice,
+    val paidCents: Long,
+) {
+    val leftCents: Long get() = invoice.amountCents - paidCents
+    val status: InvoiceStatus
+        get() = when {
+            paidCents >= invoice.amountCents -> InvoiceStatus.PAID
+            paidCents <= 0 -> InvoiceStatus.UNPAID
+            else -> InvoiceStatus.PARTIAL
+        }
+}
+
+data class SupplierPayment(
+    val id: Long,
+    val supplierId: Long,
+    val invoiceId: Long?,
+    val date: LocalDate,
+    val amountCents: Long,
+    val notes: String,
+)
+
+data class SupplierLedger(
+    val supplier: Supplier,
+    val invoices: List<SupplierInvoiceWithStatus>,
+    val payments: List<SupplierPayment>,
+    val paidDates: Map<Long, List<LocalDate>>, // payment id -> dates of the invoices it paid
+) {
+    val owedCents: Long
+        get() = invoices.sumOf { it.invoice.amountCents } - payments.sumOf { it.amountCents }
+}
+
+data class SupplierInput(
+    val name: String,
+    val phone: String,
+    val notes: String,
+)
+
+data class SupplierInvoiceInput(
+    val invoiceNumber: String,
+    val invoiceDate: LocalDate,
+    val dueDate: LocalDate?,
+    val vatRate: Int,
+    val notes: String,
+    val lines: List<InvoiceLine>,
+    val removedLineIds: List<Long> = emptyList(),
+)
+
+/** invoiceId == null means a general payment against the supplier's overall balance. */
+data class SupplierPaymentInput(
+    val invoiceId: Long?,
+    val date: LocalDate,
+    val amountCents: Long,
+    val notes: String,
+)

@@ -2,7 +2,7 @@
 
 An offline Windows desktop app for a small shop: stock, supplier and customer invoices, sales and daily takings in one place.
 
-It was made for a motorcycle spare parts shop, to replace an old Windows XP program. The app calls itself **MotoBruda** and its screens are in Greek. Everything runs on one computer: no internet, no account, no cloud.
+It was made for a motorcycle spare parts shop, to replace an old Windows XP program. The app calls itself **MotoBro** and its screens are in Greek. Everything runs on one computer: no internet, no account, no cloud.
 
 ![Parts list](docs/parts.png)
 
@@ -56,15 +56,15 @@ The installer is created in `build\compose\binaries\main\msi\`. The computer you
 The data is **not** in this repository. It lives in one file:
 
 ```
-%APPDATA%\MotoBruda\motobruda.db
+%APPDATA%\MotoBro\motobro.db
 ```
 
 ### Move the data to another computer
 
 1. On the old computer, open **Αντίγραφο** and make a backup to a USB stick.
 2. On the new computer, open the app once and close it.
-3. Open `%APPDATA%\MotoBruda` and delete `motobruda.db`, plus `motobruda.db-wal` and `motobruda.db-shm` if they are there. **If the new computer already has real data in the app, keep a copy of it first.**
-4. Copy the backup there and rename it to `motobruda.db`.
+3. Open `%APPDATA%\MotoBro` and delete `motobro.db`, plus `motobro.db-wal` and `motobro.db-shm` if they are there. **If the new computer already has real data in the app, keep a copy of it first.**
+4. Copy the backup there and rename it to `motobro.db`.
 5. Open the app.
 
 ## For developers
@@ -73,6 +73,6 @@ Kotlin 2.2, Compose Multiplatform for Desktop, Exposed and SQLite.
 
 | Folder | Contents |
 |---|---|
-| `src/main/kotlin/gr/motobruda/Main.kt` | Window, navigation and wiring |
-| `src/main/kotlin/gr/motobruda/data` | Tables, repositories and calculations |
-| `src/main/kotlin/gr/motobruda/ui` | Screens and view models |
+| `src/main/kotlin/gr/motobro/Main.kt` | Window, navigation and wiring |
+| `src/main/kotlin/gr/motobro/data` | Tables, repositories and calculations |
+| `src/main/kotlin/gr/motobro/ui` | Screens and view models |

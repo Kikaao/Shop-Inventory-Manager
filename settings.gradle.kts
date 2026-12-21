@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MotoBruda"
+rootProject.name = "MotoBro"
