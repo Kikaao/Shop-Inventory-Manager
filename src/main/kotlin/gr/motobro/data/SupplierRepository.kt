@@ -38,6 +38,20 @@ class SupplierRepository {
         }
     }
 
+    /** partId -> who we buy it from, taken from the newest invoice of a supplier that isn't deleted. */
+    suspend fun supplierByPart(): Map<Long, Supplier> = Db.tx {
+        // Oldest first, so the newest invoice stays in the map.
+        (SupplierInvoiceLines innerJoin SupplierInvoices innerJoin Suppliers).selectAll()
+            .where { Suppliers.isDeleted eq false }
+            .orderBy(
+                SupplierInvoices.invoiceDate to SortOrder.ASC,
+                SupplierInvoices.id to SortOrder.ASC,
+                SupplierInvoiceLines.id to SortOrder.ASC,
+            )
+            .mapNotNull { row -> row[SupplierInvoiceLines.partId]?.let { it.value to row.toSupplier() } }
+            .toMap()
+    }
+
     suspend fun getLedger(supplierId: Long): SupplierLedger = Db.tx {
         val supplier = Suppliers.selectAll().where { Suppliers.id eq supplierId }.first().toSupplier()
 

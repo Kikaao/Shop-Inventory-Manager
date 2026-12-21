@@ -11,7 +11,7 @@ It was made for a motorcycle spare parts shop, to replace an old Windows XP prog
 | Page | What it's for |
 |---|---|
 | **Ανταλλακτικά** (Parts) | Code, name, category, motorcycle models, stock, buying / retail / wholesale price, shelf |
-| **Χαμηλό στοκ** (Low stock) | Parts that reached their own limit |
+| **Χαμηλό στοκ** (Low stock) | Parts that reached their own limit, listed by supplier with how many to order |
 | **Προμηθευτές** (Suppliers) | Invoices, payments and what you owe |
 | **Πελάτες** (Customers) | Invoices, payments and what they owe you, with retail or wholesale prices per customer |
 | **Πωλήσεις** (Sales) | Every sale: cash, card or on credit. Returns and cancellations put the items back in stock |

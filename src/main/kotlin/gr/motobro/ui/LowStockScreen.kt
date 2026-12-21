@@ -15,15 +15,25 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import gr.motobro.data.PartWithFitments
+import gr.motobro.data.Supplier
+import gr.motobro.data.sortedByName
 
 @Composable
 fun LowStockScreen(vm: PartsViewModel, onEditPart: (PartWithFitments) -> Unit) {
+    // A supplier's name or phone may have changed on their own page.
+    LaunchedEffect(Unit) { vm.refresh() }
+
     val items = vm.lowStockParts
+    // One list for each phone call. The parts without a supplier go last.
+    val bySupplier = items.groupBy { vm.supplierByPart[it.part.id] }
+    val suppliers = bySupplier.keys.filterNotNull().sortedByName { it.name } +
+        bySupplier.keys.filter { it == null }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("Χαμηλό απόθεμα", style = MaterialTheme.typography.headlineSmall)
@@ -54,17 +64,35 @@ fun LowStockScreen(vm: PartsViewModel, onEditPart: (PartWithFitments) -> Unit) {
             HeaderCell("Όνομα", 4f)
             HeaderCell("Απόθεμα", 1.2f)
             HeaderCell("Όριο", 1.2f)
+            HeaderCell("Παραγγελία", 1.4f)
             HeaderCell("Θέση", 1.5f)
         }
         HorizontalDivider()
 
         LazyColumn {
-            items(items, key = { it.part.id }) { pw ->
-                LowStockRow(pw, onClick = { onEditPart(pw) })
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            suppliers.forEach { supplier ->
+                item(key = "supplier-${supplier?.id}") { SupplierTitle(supplier) }
+                items(bySupplier.getValue(supplier), key = { it.part.id }) { pw ->
+                    LowStockRow(pw, onClick = { onEditPart(pw) })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun SupplierTitle(supplier: Supplier?) {
+    Text(
+        when {
+            supplier == null -> "Χωρίς προμηθευτή"
+            supplier.phone.isBlank() -> supplier.name
+            else -> "${supplier.name}  ·  ${supplier.phone}"
+        },
+        Modifier.padding(start = 12.dp, top = 20.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable
@@ -83,6 +111,7 @@ private fun LowStockRow(pw: PartWithFitments, onClick: () -> Unit) {
             fontWeight = FontWeight.Bold,
         )
         Text("${p.lowStockThreshold}", Modifier.weight(1.2f))
+        Text("${p.orderQuantity}", Modifier.weight(1.4f), fontWeight = FontWeight.Bold)
         Text(p.shelfLocation, Modifier.weight(1.5f), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

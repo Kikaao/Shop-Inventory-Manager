@@ -18,6 +18,8 @@ data class Part(
     val vatRate: Int = VAT_RATE,
 ) {
     val isLowStock: Boolean get() = lowStockThreshold != null && quantity <= lowStockThreshold
+    // Twice the limit. A limit of 0 means "tell me when it runs out", so at least one is ordered.
+    val orderQuantity: Int get() = maxOf((lowStockThreshold ?: 0) * 2, 1)
 }
 
 data class BikeModel(

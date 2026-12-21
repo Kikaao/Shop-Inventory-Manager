@@ -126,7 +126,7 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
     val settingsRepo = remember { SettingsRepository() }
     val partRepo = remember { PartRepository() }
     val customerRepo = remember { CustomerRepository() }
-    val partsVm = remember { PartsViewModel(partRepo, scope) }
+    val partsVm = remember { PartsViewModel(partRepo, SupplierRepository(), scope) }
     val suppliersVm = remember { SuppliersViewModel(SupplierRepository(), partRepo, scope) }
     val customersVm = remember { CustomersViewModel(customerRepo, partRepo, scope) }
     val saleRepo = remember { SaleRepository() }

@@ -7,12 +7,15 @@ import gr.motobro.data.DuplicateSkuException
 import gr.motobro.data.PartInput
 import gr.motobro.data.PartRepository
 import gr.motobro.data.PartWithFitments
+import gr.motobro.data.Supplier
+import gr.motobro.data.SupplierRepository
 import gr.motobro.data.nameKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 class PartsViewModel(
     private val repo: PartRepository,
+    private val supplierRepo: SupplierRepository,
     private val scope: CoroutineScope,
 ) {
     var allParts by mutableStateOf(listOf<PartWithFitments>())
@@ -22,6 +25,10 @@ class PartsViewModel(
     var loading by mutableStateOf(true)
         private set
     private var saving = false
+
+    /** For the order list, who each part is bought from. */
+    var supplierByPart by mutableStateOf(mapOf<Long, Supplier>())
+        private set
 
     /** Distinct non-blank categories currently in use, for the filter and the dialog suggestions. */
     val categories: List<String>
@@ -50,6 +57,7 @@ class PartsViewModel(
 
     fun refresh() = scope.launch {
         allParts = repo.listActive()
+        supplierByPart = supplierRepo.supplierByPart()
         // The filter's button is gone with its last part, so nobody could turn it off.
         if (categoryFilter !in categories) categoryFilter = null
         loading = false
