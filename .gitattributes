@@ -1,0 +1,5 @@
+# The wrapper script breaks on Mac and Linux with Windows line endings
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
