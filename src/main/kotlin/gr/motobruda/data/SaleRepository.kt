@@ -40,6 +40,18 @@ class SaleRepository {
         }
     }
 
+    /** The buying prices, for the profit. Deleted parts count too, as they were sold. */
+    suspend fun listCosts(): Costs = Db.tx {
+        // Oldest first, so the newest invoice stays in the map.
+        val vatByPrice = (SupplierInvoiceLines innerJoin SupplierInvoices).selectAll()
+            .orderBy(SupplierInvoices.invoiceDate to SortOrder.ASC, SupplierInvoiceLines.id to SortOrder.ASC)
+            .mapNotNull { row ->
+                row[SupplierInvoiceLines.partId]?.let { (it.value to row[SupplierInvoiceLines.unitPriceCents]) to row[SupplierInvoices.vatRate] }
+            }
+            .toMap()
+        Costs(vatByPrice, Parts.selectAll().associate { it[Parts.id].value to it[Parts.costPriceCents] })
+    }
+
     /**
      * Records a sale in one transaction: writes the sale + its line items (with price/cost
      * snapshots), decrements stock, and — if it's a credit sale — adds the items to

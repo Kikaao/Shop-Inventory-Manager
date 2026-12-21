@@ -25,7 +25,7 @@ data class Totals(
     )
 }
 
-data class SoldPart(val name: String, val quantity: Int, val totalCents: Long)
+data class SoldPart(val name: String, val quantity: Int, val totalCents: Long, val profit: Profit)
 
 /** Newest day first, only days where something happened. */
 fun totalsByDay(sales: List<Sale>, payments: List<CustomerPayment>): List<Pair<LocalDate, Totals>> {
@@ -46,7 +46,18 @@ fun totalsByDay(sales: List<Sale>, payments: List<CustomerPayment>): List<Pair<L
 }
 
 /** By pieces, the most sold first. */
-fun mostSold(items: List<SaleItem>, limit: Int): List<SoldPart> = items.groupBy { it.partId }
-    .map { (_, sold) -> SoldPart(sold.first().partName, sold.sumOf { it.quantity }, sold.sumOf { it.lineTotalCents }) }
+fun mostSold(items: List<SaleItem>, costs: Costs, limit: Int): List<SoldPart> = items.groupBy { it.partId }
+    .map { (_, sold) -> SoldPart(sold.first().partName, sold.sumOf { it.quantity }, sold.sumOf { it.lineTotalCents }, profitOf(sold, costs)) }
     .sortedWith(compareByDescending<SoldPart> { it.quantity }.thenByDescending { it.totalCents })
     .take(limit)
+
+data class TopCustomer(val name: String, val paidCents: Long, val creditCents: Long)
+
+/** By the money they really gave us. Sales paid at once don't keep a name, so only payments can count. */
+fun topCustomers(sales: List<Sale>, payments: List<CustomerPayment>, names: Map<Long, String>, limit: Int): List<TopCustomer> {
+    val onCredit = sales.filter { it.customerId != null }.groupBy { it.customerId }.mapValues { (_, own) -> own.sumOf { it.totalCents } }
+    return payments.groupBy { it.customerId }
+        .map { (id, own) -> TopCustomer(names[id] ?: "—", own.sumOf { it.amountCents }, onCredit[id] ?: 0) }
+        .sortedWith(compareByDescending<TopCustomer> { it.paidCents }.thenByDescending { it.creditCents })
+        .take(limit)
+}

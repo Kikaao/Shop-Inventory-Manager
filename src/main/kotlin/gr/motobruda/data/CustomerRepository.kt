@@ -211,6 +211,11 @@ class CustomerRepository {
         CustomerPayments.selectAll().map { it.toPayment() }
     }
 
+    /** Also the deleted ones, for old payments. */
+    suspend fun listNames(): Map<Long, String> = Db.tx {
+        Customers.selectAll().associate { it[Customers.id].value to it[Customers.name] }
+    }
+
     suspend fun deletePayment(id: Long): Unit = Db.tx {
         CustomerPayments.deleteWhere { CustomerPayments.id eq id }
     }
