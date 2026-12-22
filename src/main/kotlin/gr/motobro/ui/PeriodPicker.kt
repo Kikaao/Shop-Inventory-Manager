@@ -3,8 +3,6 @@ package gr.motobro.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,14 +45,14 @@ sealed interface Period {
 fun PeriodPicker(selected: Period, onSelect: (Period) -> Unit) {
     var pickingDay by remember { mutableStateOf(false) }
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Period.Preset.entries.forEach { preset ->
-            FilterChip(selected = selected == preset, onClick = { onSelect(preset) }, label = { Text(preset.label) })
+            PlainButton(preset.label, { onSelect(preset) }, selected = selected == preset)
         }
-        FilterChip(
+        PlainButton(
+            if (selected is Period.Day) formatDate(selected.day) else "Άλλη ημέρα…",
+            { pickingDay = true },
             selected = selected is Period.Day,
-            onClick = { pickingDay = true },
-            label = { Text(if (selected is Period.Day) formatDate(selected.day) else "Άλλη ημέρα…") },
         )
     }
 

@@ -11,7 +11,6 @@ import gr.motobro.data.CustomerPaymentInput
 import gr.motobro.data.CustomerRepository
 import gr.motobro.data.CustomerWithBalance
 import gr.motobro.data.InsufficientStockException
-import gr.motobro.data.InvoiceDateTakenException
 import gr.motobro.data.InvoiceGoneException
 import gr.motobro.data.Part
 import gr.motobro.data.PartDeletedException
@@ -100,7 +99,9 @@ class CustomersViewModel(
         refresh()
     }
 
-    /** One invoice per day: opens the one of that day, or starts it. */
+    fun openNewInvoice() = show(InvoiceDraft(id = null, startDate = LocalDate.now()))
+
+    /** Opens the newest invoice of that day, or starts one if there is nothing yet. */
     fun openDay(date: LocalDate) = scope.launch {
         val id = selectedCustomerId ?: return@launch
         otherDayDialogOpen = false
@@ -180,8 +181,6 @@ class CustomersViewModel(
                 onDataChanged?.invoke()
             } catch (e: InsufficientStockException) {
                 draftError = "Δεν υπάρχει αρκετό απόθεμα για «${e.partName}»: διαθέσιμα ${e.available}, χρειάζονται ${e.requested} ακόμη."
-            } catch (e: InvoiceDateTakenException) {
-                draftError = "Υπάρχει ήδη τιμολόγιο για αυτή την ημέρα. Ανοίξτε εκείνο για να προσθέσετε είδη."
             } catch (e: InvoiceGoneException) {
                 draftError = "Οι πωλήσεις αυτού του τιμολογίου ακυρώθηκαν και δεν έχει πια είδη. Πατήστε πίσω για έξοδο ή προσθέστε νέο είδος."
             } catch (e: PartDeletedException) {

@@ -4,7 +4,6 @@ import org.jetbrains.exposed.sql.ResultRow
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
-import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.insertAndGetId
@@ -38,18 +37,32 @@ class SupplierRepository {
         }
     }
 
-    /** partId -> who we buy it from, taken from the newest invoice of a supplier that isn't deleted. */
-    suspend fun supplierByPart(): Map<Long, Supplier> = Db.tx {
-        // Oldest first, so the newest invoice stays in the map.
-        (SupplierInvoiceLines innerJoin SupplierInvoices innerJoin Suppliers).selectAll()
+    /** partId -> every supplier we bought it from, the latest one first. Deleted suppliers are left out. */
+    suspend fun offersByPart(): Map<Long, List<PartOffer>> = Db.tx {
+        val newestFirst = (SupplierInvoiceLines innerJoin SupplierInvoices innerJoin Suppliers).selectAll()
             .where { Suppliers.isDeleted eq false }
             .orderBy(
-                SupplierInvoices.invoiceDate to SortOrder.ASC,
-                SupplierInvoices.id to SortOrder.ASC,
-                SupplierInvoiceLines.id to SortOrder.ASC,
+                SupplierInvoices.invoiceDate to SortOrder.DESC,
+                SupplierInvoices.id to SortOrder.DESC,
+                SupplierInvoiceLines.id to SortOrder.DESC,
             )
-            .mapNotNull { row -> row[SupplierInvoiceLines.partId]?.let { it.value to row.toSupplier() } }
-            .toMap()
+            .toList()
+
+        newestFirst.filter { it[SupplierInvoiceLines.partId] != null }
+            .groupBy { it[SupplierInvoiceLines.partId]!!.value }
+            .mapValues { (_, rows) ->
+                rows.groupBy { it[Suppliers.id].value }.values.map { own ->
+                    val last = own.first()
+                    val price = last[SupplierInvoiceLines.unitPriceCents]
+                    PartOffer(
+                        supplier = last.toSupplier(),
+                        // The code isn't written every time, so the latest one that was.
+                        code = own.firstOrNull { it[SupplierInvoiceLines.supplierCode].isNotBlank() }
+                            ?.get(SupplierInvoiceLines.supplierCode) ?: "",
+                        priceCents = price + vatOf(price, missingVat(last)),
+                    )
+                }
+            }
     }
 
     suspend fun getLedger(supplierId: Long): SupplierLedger = Db.tx {
@@ -57,7 +70,7 @@ class SupplierRepository {
 
         val invoices = SupplierInvoices.selectAll()
             .where { SupplierInvoices.supplierId eq supplierId }
-            .orderBy(SupplierInvoices.invoiceDate, SortOrder.DESC)
+            .orderBy(SupplierInvoices.invoiceDate to SortOrder.DESC, SupplierInvoices.id to SortOrder.DESC)
             .map { it.toInvoice(linesOf(it[SupplierInvoices.id].value)) }
 
         val payments = SupplierPayments.selectAll()
@@ -104,12 +117,7 @@ class SupplierRepository {
         val oldDate = invoiceId?.let { id ->
             SupplierInvoices.selectAll().where { SupplierInvoices.id eq id }.first()[SupplierInvoices.invoiceDate]
         }
-        if (oldDate != input.invoiceDate) {
-            val taken = SupplierInvoices.selectAll()
-                .where { (SupplierInvoices.supplierId eq supplierId) and (SupplierInvoices.invoiceDate eq input.invoiceDate) }
-                .any()
-            if (taken) throw InvoiceDateTakenException()
-        }
+        val oldVatRate = invoiceId?.let { vatRateOf(it) } ?: input.vatRate
 
         val id = invoiceId ?: SupplierInvoices.insertAndGetId {
             it[SupplierInvoices.supplierId] = supplierId
@@ -140,15 +148,25 @@ class SupplierRepository {
             .mapNotNull { it.partId }
             .distinct()
             .forEach { updateCostPrice(it) }
-        restoreCostPrices(oldLines.filter { it.id in input.removedLineIds })
+        restoreCostPrices(oldLines.filter { it.id in input.removedLineIds }, oldVatRate)
         pricedByInvoice.forEach { updateCostPrice(it) }
     }
 
     /** Goes back to the invoice before, but only if the price came from the removed line and not by hand. */
-    private fun restoreCostPrices(removed: List<InvoiceLine>) = removed.forEach { line ->
+    private fun restoreCostPrices(removed: List<InvoiceLine>, invoiceRate: Int) = removed.forEach { line ->
         val partId = line.partId ?: return@forEach
-        if (costPriceOf(partId) == line.unitPriceCents) updateCostPrice(partId)
+        if (costPriceOf(partId) != line.unitPriceCents) return@forEach
+        if (newestPrice(partId) != null) {
+            updateCostPrice(partId)
+        } else if (invoiceRate > 0) {
+            // No invoice is left to say that the VAT is missing, so it goes inside the price.
+            val withVat = line.unitPriceCents + vatOf(line.unitPriceCents, line.vatRate ?: invoiceRate)
+            Parts.update({ Parts.id eq partId }) { it[costPriceCents] = withVat }
+        }
     }
+
+    private fun vatRateOf(invoiceId: Long): Int =
+        SupplierInvoices.selectAll().where { SupplierInvoices.id eq invoiceId }.first()[SupplierInvoices.vatRate]
 
     private fun costPriceOf(partId: Long): Long = Parts.selectAll().where { Parts.id eq partId }.first()[Parts.costPriceCents]
 
@@ -174,10 +192,11 @@ class SupplierRepository {
     /** Takes the items back out of the stock. Payments stay, as general payments. */
     suspend fun deleteInvoice(id: Long): Unit = Db.tx {
         val lines = linesOf(id)
+        val oldVatRate = vatRateOf(id)
         SupplierInvoiceLines.saveLines(SupplierInvoiceLines.invoiceId, id, emptyList(), lines.mapNotNull { it.id }, stockSign = 1)
         SupplierPayments.update({ SupplierPayments.invoiceId eq id }) { it[invoiceId] = null }
         SupplierInvoices.deleteWhere { SupplierInvoices.id eq id }
-        restoreCostPrices(lines)
+        restoreCostPrices(lines, oldVatRate)
     }
 
     /**

@@ -3,6 +3,7 @@ package gr.motobro.data
 import org.jetbrains.exposed.dao.id.EntityID
 import org.jetbrains.exposed.sql.Column
 import org.jetbrains.exposed.sql.ResultRow
+import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
@@ -11,6 +12,14 @@ import org.jetbrains.exposed.sql.update
 
 // The usual rate. Each part can have its own, helmets for example are 13.
 const val VAT_RATE = 24
+private const val HELMET_VAT_RATE = 13
+private val helmetWords = listOf("κράνος", "κράνη").map(::nameKey)
+
+/** The rate a new part starts with. Only the words for the helmet itself, a visor "κράνους" has the usual rate. */
+fun startVatRate(name: String, category: String): Int {
+    val text = nameKey("$name $category")
+    return if (helmetWords.any { it in text }) HELMET_VAT_RATE else VAT_RATE
+}
 
 /** One item on an invoice. id == null means it isn't saved yet, partId == null is an old entry without a part. */
 data class InvoiceLine(
@@ -21,11 +30,10 @@ data class InvoiceLine(
     val unitPriceCents: Long,
     val inSales: Boolean = false,
     val vatRate: Int? = null, // only on supplier lines
+    val supplierCode: String = "", // only on supplier lines
 ) {
     val totalCents: Long get() = unitPriceCents * quantity
 }
-
-class InvoiceDateTakenException : Exception("Another invoice exists for this date")
 
 class PartDeletedException(val partName: String) : Exception("The part was deleted: $partName")
 
@@ -42,6 +50,26 @@ fun invoiceVat(lines: List<Pair<Int?, Long>>, invoiceRate: Int): Long {
     return lines.groupBy({ it.first ?: invoiceRate }, { it.second }).entries
         .sumOf { (rate, totals) -> vatOf(totals.sum(), rate) }
 }
+
+/** The VAT that has to be added to the price of this supplier line, 0 when the price has it inside. */
+internal fun missingVat(row: ResultRow): Int {
+    val invoiceRate = row[SupplierInvoices.vatRate]
+    return if (invoiceRate == 0) 0 else row[SupplierInvoiceLines.vatRate] ?: invoiceRate
+}
+
+/** (part, price) -> the VAT missing from that price, from the newest invoice that has it. Needs a transaction. */
+internal fun missingVatByPrice(): Map<Pair<Long, Long>, Int> =
+    // Oldest first, so the newest invoice stays in the map.
+    (SupplierInvoiceLines innerJoin SupplierInvoices).selectAll()
+        .orderBy(
+            SupplierInvoices.invoiceDate to SortOrder.ASC,
+            SupplierInvoices.id to SortOrder.ASC,
+            SupplierInvoiceLines.id to SortOrder.ASC,
+        )
+        .mapNotNull { row ->
+            row[SupplierInvoiceLines.partId]?.let { (it.value to row[SupplierInvoiceLines.unitPriceCents]) to missingVat(row) }
+        }
+        .toMap()
 
 /**
  * Saves the lines of one invoice and moves the stock by the diference only.
@@ -75,7 +103,10 @@ internal fun InvoiceLineTable.saveLines(
                 it[name] = line.name
                 it[quantity] = line.quantity
                 it[unitPriceCents] = line.unitPriceCents
-                if (table == SupplierInvoiceLines) it[SupplierInvoiceLines.vatRate] = line.vatRate
+                if (table == SupplierInvoiceLines) {
+                    it[SupplierInvoiceLines.vatRate] = line.vatRate
+                    it[SupplierInvoiceLines.supplierCode] = line.supplierCode
+                }
             }
             move(line.partId, line.quantity)
         } else {
@@ -84,6 +115,7 @@ internal fun InvoiceLineTable.saveLines(
             table.update({ table.id eq line.id }) {
                 it[quantity] = line.quantity
                 it[unitPriceCents] = line.unitPriceCents
+                if (table == SupplierInvoiceLines) it[SupplierInvoiceLines.supplierCode] = line.supplierCode
             }
             move(before.partId, line.quantity - before.quantity)
         }
@@ -118,7 +150,19 @@ internal fun ResultRow.toInvoiceLine(table: InvoiceLineTable) = InvoiceLine(
     unitPriceCents = this[table.unitPriceCents],
     inSales = table == CustomerChargeLines && this[CustomerChargeLines.saleItemId] != null,
     vatRate = if (table == SupplierInvoiceLines) this[SupplierInvoiceLines.vatRate] else null,
+    supplierCode = if (table == SupplierInvoiceLines) this[SupplierInvoiceLines.supplierCode] else "",
 )
+
+/** Older sales don't know the VAT of their buying price, so it's saved while the invoice still has that price. */
+internal fun addCostVatToOldSales() {
+    val old = SaleItems.selectAll().where { SaleItems.costVatRate.isNull() }.toList()
+    if (old.isEmpty()) return
+    val missingVat = missingVatByPrice()
+    old.forEach { item ->
+        val rate = missingVat[item[SaleItems.partId].value to item[SaleItems.unitCostCents]] ?: return@forEach
+        SaleItems.update({ SaleItems.id eq item[SaleItems.id] }) { it[costVatRate] = rate }
+    }
+}
 
 /** Older versions kept only a total per invoice, so give each of those one line with that amount. */
 internal fun addLinesToOldInvoices() {

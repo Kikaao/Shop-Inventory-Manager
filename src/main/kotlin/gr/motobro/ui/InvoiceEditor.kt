@@ -1,33 +1,17 @@
 package gr.motobro.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,17 +24,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import gr.motobro.data.DuplicateSkuException
 import gr.motobro.data.Part
 import gr.motobro.data.PartInput
 import gr.motobro.data.PartWithFitments
 import gr.motobro.data.sameCode
-import kotlinx.coroutines.launch
+import gr.motobro.data.vatOf
 import java.sql.SQLException
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 /** The invoice page, the same for suppliers (buying = true) and customers. */
 @Composable
@@ -60,6 +43,7 @@ fun InvoiceEditor(
     parts: List<PartWithFitments>,
     buying: Boolean,
     priceOf: (Part) -> Long,
+    codeOf: (Part) -> String = { "" }, // the supplier's code, only when buying
     error: String?,
     onCreatePart: suspend (PartInput) -> Part,
     onSave: () -> Unit,
@@ -86,7 +70,7 @@ fun InvoiceEditor(
     }
 
     fun add(part: Part) {
-        draft.add(part, priceOf(part))
+        draft.add(part, priceOf(part), codeOf(part))
         search = ""
     }
 
@@ -107,107 +91,75 @@ fun InvoiceEditor(
 
     LaunchedEffect(draft) { searchFocus.requestFocus() }
 
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (draft.hasChanges) confirmClose = true else onClose() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Πίσω")
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(ownerName, style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    if (draft.id == null) "Νέο τιμολόγιο" else "Τιμολόγιο",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (draft.id != null) {
-                TextButton(onClick = { confirmDelete = true }) {
-                    Text("Διαγραφή", color = MaterialTheme.colorScheme.error)
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-            Button(onClick = ::save) { Text("Αποθήκευση") }
+    Column(Modifier.fillMaxSize()) {
+        PageBar(ownerName, if (draft.id == null) "Νέο τιμολόγιο" else "Τιμολόγιο") {
+            PlainButton("Πίσω", { if (draft.hasChanges) confirmClose = true else onClose() })
+            if (draft.id != null) PlainButton("Διαγραφή", { confirmDelete = true }, danger = true)
+            MainButton("Αποθήκευση", ::save, large = true)
         }
-        if (error != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(error, color = MaterialTheme.colorScheme.error)
-        }
-        Spacer(Modifier.height(12.dp))
-
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(draft.date, { draft.date = it }, Modifier.width(170.dp), label = { Text("Ημερομηνία") }, singleLine = true)
-                if (buying) {
-                    OutlinedTextField(draft.number, { draft.number = it }, Modifier.width(170.dp), label = { Text("Αριθμός") }, singleLine = true)
-                    OutlinedTextField(draft.dueDate, { draft.dueDate = it }, Modifier.width(170.dp), label = { Text("Λήξη") }, singleLine = true)
+        PageContent {
+            error?.let { ErrorText(it) }
+            Panel(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Field(draft.date, { draft.date = it }, Modifier.width(130.dp), label = "Ημερομηνία")
+                    if (buying) {
+                        Field(draft.number, { draft.number = it }, Modifier.width(140.dp), label = "Αριθμός")
+                        Field(draft.dueDate, { draft.dueDate = it }, Modifier.width(130.dp), label = "Λήξη")
+                    }
+                    Field(draft.notes, { draft.notes = it }, Modifier.weight(1f), label = "Σημειώσεις")
                 }
-                OutlinedTextField(draft.notes, { draft.notes = it }, Modifier.weight(1f), label = { Text("Σημειώσεις") }, singleLine = true)
             }
 
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
+            Field(
                 search, { search = it },
                 Modifier.fillMaxWidth().focusRequester(searchFocus).moveFocusOnEnter {
                     val first = results.firstOrNull()
                     if (first != null) add(first.part) else if (search.isNotBlank()) openNewPart()
                 },
-                label = { Text("Προσθήκη είδους — κωδικός, όνομα ή μοντέλο") }, singleLine = true,
+                placeholder = "Προσθήκη είδους: κωδικός, όνομα ή μοντέλο", large = true,
             )
             if (search.isNotBlank()) {
-                Surface(tonalElevation = 4.dp, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    Column {
-                        results.forEach { pw ->
-                            Row(Modifier.fillMaxWidth().clickable { add(pw.part) }.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                Text(pw.part.name, Modifier.weight(1f))
-                                Text(
-                                    "απόθεμα: ${pw.part.quantity}  ·  ${formatCents(priceOf(pw.part))}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                Panel(Modifier.fillMaxWidth()) {
+                    results.forEach { pw ->
+                        val price = if (buying) "${formatCents(pw.part.fullCostCents)} με ΦΠΑ" else formatCents(priceOf(pw.part))
+                        ResultRow(pw.part.name, "απόθεμα: ${pw.part.quantity}  ·  $price") { add(pw.part) }
+                    }
+                    ResultRow("+ Νέο ανταλλακτικό «${search.trim()}»", "", onClick = ::openNewPart)
+                }
+            }
+
+            val columns = lineColumns(buying)
+            Panel(Modifier.fillMaxWidth().weight(1f)) {
+                TableHeader(columns)
+                if (draft.lines.isEmpty()) EmptyText("Δεν έχει προστεθεί κανένα είδος ακόμη.")
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    draft.lines.forEachIndexed { index, line ->
+                        key(line) {
+                            InvoiceLineRow(
+                                index, line, columns, draft.vatRate,
+                                onDone = { searchFocus.requestFocus() },
+                                onRemove = { draft.remove(line) },
+                            )
                         }
-                        Text(
-                            "+ Νέο ανταλλακτικό «${search.trim()}»",
-                            Modifier.fillMaxWidth().clickable { openNewPart() }.padding(horizontal = 12.dp, vertical = 10.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-            if (draft.lines.isEmpty()) {
-                Text("Δεν έχει προστεθεί κανένα είδος ακόμη.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            draft.lines.forEach { line ->
-                key(line) {
-                    InvoiceLineRow(line, onDone = { searchFocus.requestFocus() }, onRemove = { draft.remove(line) })
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Panel(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    if (buying) CheckRow("Προσθήκη ΦΠΑ", draft.vatRate > 0, draft::setVat)
+                    Spacer(Modifier.weight(1f))
+                    if (draft.vatRate > 0) {
+                        Text("Καθαρή αξία ${formatCents(draft.netCents)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("ΦΠΑ ${formatCents(draft.vatCents)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("Σύνολο ${formatCents(draft.netCents + draft.vatCents)}", style = MaterialTheme.typography.titleLarge)
                 }
             }
-        }
-
-        HorizontalDivider()
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (buying) {
-                Switch(checked = draft.vatRate > 0, onCheckedChange = draft::setVat)
-                Spacer(Modifier.width(8.dp))
-                Text("Προσθήκη ΦΠΑ")
-            }
-            Spacer(Modifier.weight(1f))
-            if (draft.vatRate > 0) {
-                Text(
-                    "Καθαρή αξία ${formatCents(draft.netCents)}  +  ΦΠΑ ${formatCents(draft.vatCents)}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(20.dp))
-            }
-            Text(
-                "Σύνολο: ${formatCents(draft.netCents + draft.vatCents)}",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
         }
     }
 
@@ -241,15 +193,14 @@ fun InvoiceEditor(
     }
 
     if (confirmClose) {
-        AlertDialog(
-            onDismissRequest = { confirmClose = false },
-            title = { Text("Έξοδος χωρίς αποθήκευση;") },
-            text = { Text("Οι αλλαγές στο τιμολόγιο δεν έχουν αποθηκευτεί και θα χαθούν.") },
-            confirmButton = { Button(onClick = { confirmClose = false; save() }) { Text("Αποθήκευση") } },
-            dismissButton = {
-                TextButton(onClick = onClose) { Text("Έξοδος χωρίς αποθήκευση", color = MaterialTheme.colorScheme.error) }
-            },
-        )
+        MessagePopup(
+            "Έξοδος χωρίς αποθήκευση;",
+            "Οι αλλαγές στο τιμολόγιο δεν έχουν αποθηκευτεί και θα χαθούν.",
+            onClose = { confirmClose = false },
+        ) {
+            PlainButton("Έξοδος χωρίς αποθήκευση", onClose, danger = true)
+            MainButton("Αποθήκευση", { confirmClose = false; save() })
+        }
     }
 
     if (freeLines.isNotEmpty()) {
@@ -265,59 +216,82 @@ fun InvoiceEditor(
     }
 }
 
+private val number = TableColumn("#", 24.dp)
+private val name = TableColumn("Όνομα", weight = 1f)
+private val supplierCode = TableColumn("Κωδ. προμηθευτή", 130.dp)
+private val quantity = TableColumn("Ποσ.", 64.dp, end = true)
+private val price = TableColumn("Τιμή €", 90.dp, end = true)
+private val total = TableColumn("Σύνολο", 90.dp, end = true)
+private val remove = TableColumn("", 28.dp)
+
+private fun lineColumns(buying: Boolean) = listOfNotNull(
+    number, name, supplierCode.takeIf { buying }, quantity, price, total, remove,
+)
+
 @Composable
-private fun InvoiceLineRow(line: InvoiceLineState, onDone: () -> Unit, onRemove: () -> Unit) {
+private fun InvoiceLineRow(
+    index: Int,
+    line: InvoiceLineState,
+    columns: List<TableColumn>,
+    invoiceVatRate: Int,
+    onDone: () -> Unit,
+    onRemove: () -> Unit,
+) {
     LaunchedEffect(line) {
         if (line.justAdded) {
             line.justAdded = false
             line.qtyFocus.requestFocus()
         }
     }
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(line.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        OutlinedTextField(
-            line.qty, { line.qty = it },
-            Modifier.width(90.dp).focusRequester(line.qtyFocus).moveFocusOnEnter { line.priceFocus.requestFocus() },
-            label = { Text("Ποσ.") }, singleLine = true,
-        )
-        Spacer(Modifier.width(8.dp))
-        OutlinedTextField(
-            line.price, { line.price = it },
-            Modifier.width(130.dp).focusRequester(line.priceFocus).moveFocusOnEnter(onDone),
-            label = { Text("Τιμή €") }, singleLine = true,
-        )
-        Spacer(Modifier.width(16.dp))
-        Text(formatCents(line.totalCents), Modifier.width(110.dp), fontWeight = FontWeight.Bold)
-        IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, contentDescription = "Αφαίρεση") }
+    TableRow(height = 38.dp) {
+        TextCell(number, "${index + 1}", quiet = true)
+        TextCell(name, line.name)
+        if (supplierCode in columns) {
+            Cell(supplierCode) {
+                Field(line.code, { line.code = it }, Modifier.moveFocusOnEnter(onDone), name = "Κωδικός προμηθευτή", small = true)
+            }
+        }
+        Cell(quantity) {
+            Field(
+                line.qty, { line.qty = it },
+                Modifier.focusRequester(line.qtyFocus).moveFocusOnEnter { line.priceFocus.requestFocus() },
+                name = "Ποσότητα", small = true, alignEnd = true,
+            )
+        }
+        Cell(price) {
+            Field(
+                line.price, { line.price = it },
+                Modifier.focusRequester(line.priceFocus).moveFocusOnEnter(onDone),
+                name = "Τιμή", small = true, alignEnd = true,
+            )
+        }
+        // The price stays as the supplier wrote it, only the total gets the VAT.
+        val vat = if (invoiceVatRate == 0) 0L else vatOf(line.totalCents, line.vatRate ?: invoiceVatRate)
+        TextCell(total, formatCents(line.totalCents + vat), bold = true)
+        Cell(remove) { RemoveButton("Αφαίρεση", onRemove) }
     }
 }
 
 /** Asks only, because something can realy be given for free. */
 @Composable
 internal fun FreeLinesDialog(names: List<String>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Αποθήκευση με τιμή 0,00 €;") },
-        text = { Text("Δεν έχει τιμή: ${names.joinToString(", ")}.") },
-        confirmButton = { Button(onClick = onDismiss) { Text("Επιστροφή") } },
-        dismissButton = { TextButton(onClick = onConfirm) { Text("Αποθήκευση με 0,00 €") } },
-    )
+    MessagePopup("Αποθήκευση με τιμή 0,00 €;", "Δεν έχει τιμή: ${names.joinToString(", ")}.", onDismiss) {
+        PlainButton("Αποθήκευση με 0,00 €", onConfirm)
+        MainButton("Επιστροφή", onDismiss)
+    }
 }
 
 @Composable
 internal fun DeleteInvoiceDialog(buying: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Διαγραφή τιμολογίου;") },
-        text = {
-            Text(
-                (if (buying) "Τα είδη του θα αφαιρεθούν από το απόθεμα." else "Τα είδη του θα επιστρέψουν στο απόθεμα.") +
-                    " Τυχόν πληρωμές του θα παραμείνουν ως γενικές πληρωμές.",
-            )
-        },
-        confirmButton = { Button(onClick = onConfirm) { Text("Διαγραφή") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Άκυρο") } },
-    )
+    MessagePopup(
+        "Διαγραφή τιμολογίου;",
+        (if (buying) "Τα είδη του θα αφαιρεθούν από το απόθεμα." else "Τα είδη του θα επιστρέψουν στο απόθεμα.") +
+            " Τυχόν πληρωμές του θα παραμείνουν ως γενικές πληρωμές.",
+        onDismiss,
+    ) {
+        PlainButton("Άκυρο", onDismiss)
+        MainButton("Διαγραφή", onConfirm)
+    }
 }
 
 /** Asks for a day, to open its invoice or show its sales. */
@@ -331,27 +305,17 @@ internal fun OtherDayDialog(onOpen: (LocalDate) -> Unit, onClose: () -> Unit, ti
         if (parsed == null) error = true else onOpen(parsed)
     }
 
-    Dialog(onDismissRequest = onClose) {
-        Surface(shape = MaterialTheme.shapes.large, tonalElevation = 2.dp, modifier = Modifier.widthIn(min = 360.dp, max = 440.dp)) {
-            Column(Modifier.padding(24.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(16.dp))
-                OutlinedTextField(
-                    date, { date = it },
-                    Modifier.fillMaxWidth().moveFocusOnEnter(::open),
-                    label = { Text("Ημερομηνία (ηη/μμ/χχχχ)") }, singleLine = true,
-                )
-                if (error) {
-                    Spacer(Modifier.height(10.dp))
-                    Text("Η ημερομηνία δεν είναι έγκυρη (π.χ. 06/07/2026).", color = MaterialTheme.colorScheme.error)
-                }
-                Spacer(Modifier.height(20.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onClose) { Text("Άκυρο") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = ::open) { Text("Άνοιγμα") }
-                }
-            }
-        }
+    Popup(
+        title,
+        onClose,
+        width = 380.dp,
+        closeOnClickOutside = true,
+        actions = {
+            PlainButton("Άκυρο", onClose)
+            MainButton("Άνοιγμα", ::open)
+        },
+    ) {
+        Field(date, { date = it }, Modifier.fillMaxWidth().moveFocusOnEnter(::open), label = "Ημερομηνία (ηη/μμ/χχχχ)")
+        if (error) ErrorText("Η ημερομηνία δεν είναι έγκυρη (π.χ. 06/07/2026).")
     }
 }

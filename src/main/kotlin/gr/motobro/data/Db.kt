@@ -41,6 +41,7 @@ object Db {
             // so the database file created by earlier versions of the app keeps working.
             SchemaUtils.createMissingTablesAndColumns(*allTables)
             addLinesToOldInvoices()
+            addCostVatToOldSales()
         }
     }
 

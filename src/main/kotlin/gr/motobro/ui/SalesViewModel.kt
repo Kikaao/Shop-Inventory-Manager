@@ -30,16 +30,16 @@ class SalesViewModel(
     var loading by mutableStateOf(true)
         private set
 
-    var dialogOpen by mutableStateOf(false)
+    /** The open sale, null when the list is showing. Kept here so it isn't lost on another page. */
+    var draft by mutableStateOf<SaleDraft?>(null)
         private set
-    var saleHasItems by mutableStateOf(false)
-    val hasUnsavedSale: Boolean get() = dialogOpen && saleHasItems
+    val hasUnsavedSale: Boolean get() = draft?.lines?.isNotEmpty() == true
     var expandedSaleId by mutableStateOf<Long?>(null)
 
     var query by mutableStateOf("")
     var period by mutableStateOf<Period>(Period.Preset.ALL)
 
-    // Shown at the top of the new-sale dialog when a save fails (e.g. not enough stock).
+    // Shown in the new sale page when a save fails (e.g. not enough stock).
     var saveError by mutableStateOf<String?>(null)
         private set
     private var saving = false
@@ -60,17 +60,19 @@ class SalesViewModel(
 
     fun openNewSale() {
         saveError = null
-        saleHasItems = false
-        dialogOpen = true
-        // Parts and customers may have changed on their own pages.
+        draft = SaleDraft()
+    }
+
+    /** Called when the new sale page shows, as parts and customers may have changed on their own pages. */
+    fun loadParts() {
         scope.launch {
             availableParts = partRepo.listActive()
             customers = customerRepo.listActiveWithBalance()
         }
     }
 
-    fun closeSaleDialog() {
-        dialogOpen = false
+    fun closeSale() {
+        draft = null
         saveError = null
     }
 
@@ -80,12 +82,12 @@ class SalesViewModel(
 
     /** Saves once, even if the button is double clicked. */
     fun saveSale(input: SaleInput) {
-        if (saving || !dialogOpen) return
+        if (saving || draft == null) return
         saving = true
         scope.launch {
             try {
                 saleRepo.createSale(input)
-                dialogOpen = false
+                draft = null
                 saveError = null
                 refresh()
                 onDataChanged?.invoke()

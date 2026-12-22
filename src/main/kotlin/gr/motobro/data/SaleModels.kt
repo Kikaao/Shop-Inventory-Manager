@@ -23,6 +23,7 @@ data class SaleItem(
     val unitPriceCents: Long,
     val unitCostCents: Long,
     val vatRate: Int = VAT_RATE, // of the selling price, 0 for wholesale
+    val costVatRate: Int? = null, // VAT missing from unitCostCents when it was sold
 ) {
     val lineTotalCents: Long get() = unitPriceCents * quantity
 }
@@ -38,6 +39,7 @@ data class SaleLineInput(
     val quantity: Int,
     val unitPriceCents: Long,
     val unitCostCents: Long,
+    val costVatRate: Int? = null,
 )
 
 data class SaleInput(

@@ -11,7 +11,7 @@ It was made for a motorcycle spare parts shop, to replace an old Windows XP prog
 | Page | What it's for |
 |---|---|
 | **Ανταλλακτικά** (Parts) | Code, name, category, motorcycle models, stock, buying / retail / wholesale price, shelf |
-| **Χαμηλό στοκ** (Low stock) | Parts that reached their own limit, listed by supplier with how many to order |
+| **Χαμηλό στοκ** (Low stock) | Parts that reached their own limit, listed by supplier with how many to order, the supplier's code and the last price paid |
 | **Προμηθευτές** (Suppliers) | Invoices, payments and what you owe |
 | **Πελάτες** (Customers) | Invoices, payments and what they owe you, with retail or wholesale prices per customer |
 | **Πωλήσεις** (Sales) | Every sale: cash, card or on credit. Returns and cancellations put the items back in stock |
@@ -41,7 +41,7 @@ cd Shop-Inventory-Manager
 .\gradlew.bat run
 ```
 
-To look around with example data, open the settings (gear, top right) and press **Φόρτωση δοκιμαστικών δεδομένων**. Do this only on an empty app, because the examples stay mixed with your own data.
+To look around with example data, open the settings (gear, bottom left) and press **Φόρτωση δοκιμαστικών δεδομένων**. Do this only on an empty app, because the examples stay mixed with your own data.
 
 ### Make an installer
 

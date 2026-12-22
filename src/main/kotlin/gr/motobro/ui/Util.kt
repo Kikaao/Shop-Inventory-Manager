@@ -11,12 +11,13 @@ import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-/** 1250 -> "12,50 €" */
+/** 123450 -> "1.234,50 €" */
 fun formatCents(cents: Long): String {
     val sign = if (cents < 0) "-" else ""
     val abs = kotlin.math.abs(cents)
-    return "%s%d,%02d €".format(sign, abs / 100, abs % 100)
+    return "%s%s,%02d €".format(sign, "%,d".format(Locale.GERMANY, abs / 100), abs % 100)
 }
 
 private val thousandsFormat = Regex("[1-9]\\d{0,2}(\\.\\d{3})+(,\\d{0,2})?")
@@ -83,11 +84,14 @@ private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/M
 /** LocalDate(2026,7,6) -> "06/07/2026" */
 fun formatDate(date: LocalDate): String = date.format(dateFormatter)
 
+/** The small text under a title, without the parts that are empty. */
+fun joinDetails(vararg parts: String): String = parts.filter { it.isNotBlank() }.joinToString("  ·  ")
+
 /** Which invoices a payment was for, empty when it was all prepaid. */
 fun paidForText(dates: List<LocalDate>): String = when (dates.size) {
     0 -> ""
-    1 -> "  ·  για το τιμολόγιο ${formatDate(dates.single())}"
-    else -> "  ·  για τα τιμολόγια ${dates.joinToString(", ", transform = ::formatDate)}"
+    1 -> "για το τιμολόγιο ${formatDate(dates.single())}"
+    else -> "για τα τιμολόγια ${dates.joinToString(", ", transform = ::formatDate)}"
 }
 
 private val typedDate = Regex("(\\d{1,2})[/.\\- ](\\d{1,2})[/.\\- ](\\d{4}|\\d{2})|(\\d{2})(\\d{2})(\\d{4})")

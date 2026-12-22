@@ -19,6 +19,7 @@ class InvoiceLineState(private val line: InvoiceLine, var justAdded: Boolean = f
     // On a new line the quantity starts selected, so typing replaces the 1.
     var qty by mutableStateOf(line.quantity.toString().let { TextFieldValue(it, TextRange(if (justAdded) 0 else it.length, it.length)) })
     var price by mutableStateOf(centsToEditText(line.unitPriceCents))
+    var code by mutableStateOf(line.supplierCode)
     val qtyFocus = FocusRequester()
     val priceFocus = FocusRequester()
 
@@ -29,7 +30,7 @@ class InvoiceLineState(private val line: InvoiceLine, var justAdded: Boolean = f
     val priceCents: Long? get() = if (price.isBlank()) null else parseEuroToCents(price)
     val totalCents: Long get() = (priceCents ?: 0L) * (quantity ?: 0)
 
-    fun toLine() = line.copy(quantity = quantity!!, unitPriceCents = priceCents!!)
+    fun toLine() = line.copy(quantity = quantity!!, unitPriceCents = priceCents!!, supplierCode = code.trim())
 }
 
 /** The open invoice. Nothing goes to the database untill it's saved. */
@@ -57,10 +58,10 @@ class InvoiceDraft(
     val hasChanges: Boolean get() = contents() != saved
 
     private fun contents() =
-        listOf(date, number, dueDate, notes, vatRate, lines.map { listOf(it.id, it.name, it.qty.text, it.price) })
+        listOf(date, number, dueDate, notes, vatRate, lines.map { listOf(it.id, it.name, it.qty.text, it.price, it.code) })
 
-    fun add(part: Part, priceCents: Long) {
-        lines.add(InvoiceLineState(InvoiceLine(null, part.id, part.name, 1, priceCents, vatRate = part.vatRate), justAdded = true))
+    fun add(part: Part, priceCents: Long, supplierCode: String = "") {
+        lines.add(InvoiceLineState(InvoiceLine(null, part.id, part.name, 1, priceCents, vatRate = part.vatRate, supplierCode = supplierCode), justAdded = true))
     }
 
     fun remove(line: InvoiceLineState) {
@@ -95,6 +96,7 @@ class InvoiceDraft(
         tooLongError("Αριθμός", number, 64)?.let { return it }
         if (lines.isEmpty()) return "Προσθέστε τουλάχιστον ένα είδος. Για να σβήσετε όλο το τιμολόγιο, πατήστε «Διαγραφή»."
         lines.forEach { line ->
+            tooLongError("Κωδικός προμηθευτή", line.code, 64)?.let { return it }
             if (line.quantity == null) return "Η ποσότητα για «${line.name}» πρέπει να είναι αριθμός από 1 έως $MAX_QUANTITY."
             if (line.priceCents == null) return "Η τιμή για «${line.name}» δεν είναι έγκυρη (π.χ. 12,50)."
         }

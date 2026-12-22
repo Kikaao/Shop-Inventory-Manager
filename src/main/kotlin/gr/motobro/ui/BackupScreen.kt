@@ -3,16 +3,14 @@ package gr.motobro.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,68 +23,60 @@ import javax.swing.JFileChooser
 
 @Composable
 fun BackupScreen(vm: BackupViewModel) {
-    Column(Modifier.fillMaxSize().padding(24.dp).widthIn(max = 720.dp)) {
-        Text("Αντίγραφο ασφαλείας", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Δημιουργήστε αντίγραφο όλων των δεδομένων (ανταλλακτικά, καρτέλες, πωλήσεις) σε άλλο φάκελο ή σε στικάκι USB. " +
-                "Κρατήστε τακτικά αντίγραφα ώστε να μη χαθεί τίποτα αν χαλάσει ο υπολογιστής.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Column(Modifier.fillMaxSize()) {
+        PageBar("Αντίγραφο ασφαλείας")
+        PageContent {
+            Panel(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                PanelTitle("Δημιουργία αντιγράφου")
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Δημιουργήστε αντίγραφο όλων των δεδομένων (ανταλλακτικά, καρτέλες, πωλήσεις) σε άλλο φάκελο ή σε στικάκι USB. " +
+                            "Κρατήστε τακτικά αντίγραφα ώστε να μη χαθεί τίποτα αν χαλάσει ο υπολογιστής.",
+                    )
+                    InfoRow("Αρχείο δεδομένων", Db.dbFile.absolutePath)
+                    vm.defaultFolder?.let { InfoRow("Φάκελος αντιγράφων", it) }
+                    vm.lastBackup?.let { InfoRow("Τελευταίο αντίγραφο", it) }
 
-        Spacer(Modifier.height(20.dp))
-        Text("Τρέχον αρχείο δεδομένων:", style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(4.dp))
-        Text(Db.dbFile.absolutePath, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-        Spacer(Modifier.height(24.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(
-                enabled = !vm.working,
-                onClick = { pickFolder("Επιλέξτε φάκελο για το αντίγραφο")?.let(vm::backupTo) },
-            ) { Text("Δημιουργία αντιγράφου…") }
-
-            if (vm.defaultFolder != null) {
-                OutlinedButton(
-                    enabled = !vm.working,
-                    onClick = { vm.backupTo(File(vm.defaultFolder!!)) },
-                ) { Text("Αντίγραφο στον ίδιο φάκελο") }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MainButton(
+                            "Δημιουργία αντιγράφου…",
+                            enabled = !vm.working,
+                            onClick = { pickFolder("Επιλέξτε φάκελο για το αντίγραφο")?.let(vm::backupTo) },
+                        )
+                        if (vm.defaultFolder != null) {
+                            PlainButton(
+                                "Αντίγραφο στον ίδιο φάκελο",
+                                enabled = !vm.working,
+                                onClick = { vm.backupTo(File(vm.defaultFolder!!)) },
+                            )
+                        }
+                        if (vm.working) CircularProgressIndicator(Modifier.size(24.dp))
+                    }
+                    vm.status?.let {
+                        Text(it, color = if (vm.isError) MaterialTheme.colorScheme.error else LocalExtraColors.current.ok)
+                    }
+                }
             }
-
-            if (vm.working) {
-                CircularProgressIndicator(Modifier.height(24.dp).widthIn(min = 24.dp))
+            Panel(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                PanelTitle("Αυτόματο αντίγραφο")
+                Column(Modifier.padding(12.dp)) {
+                    CheckRow("Δημιουργία αντιγράφου κάθε φορά που ανοίγει η εφαρμογή", vm.autoBackup, vm::setAutoBackup)
+                    Text(
+                        "Πηγαίνει στον παραπάνω φάκελο. Κρατιέται ένα για κάθε ημέρα, για τις ${Backup.KEEP_AUTO} τελευταίες.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
+    }
+}
 
-        vm.defaultFolder?.let {
-            Spacer(Modifier.height(12.dp))
-            Text("Φάκελος αντιγράφων: $it", style = MaterialTheme.typography.bodyMedium)
-        }
-        vm.lastBackup?.let {
-            Spacer(Modifier.height(4.dp))
-            Text("Τελευταίο αντίγραφο: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        vm.status?.let {
-            Spacer(Modifier.height(12.dp))
-            Text(it, color = if (vm.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-        }
-
-        Spacer(Modifier.height(28.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Αυτόματο αντίγραφο κατά το άνοιγμα", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Κάθε φορά που ανοίγει η εφαρμογή, δημιουργείται αυτόματα αντίγραφο στον παραπάνω φάκελο. Κρατιέται ένα για κάθε ημέρα, για τις ${Backup.KEEP_AUTO} τελευταίες.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = vm.autoBackup,
-                onCheckedChange = vm::setAutoBackup,
-            )
-        }
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row {
+        Text(label, Modifier.width(170.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value)
     }
 }
 

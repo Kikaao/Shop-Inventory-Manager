@@ -45,7 +45,7 @@ class CustomerRepository {
 
         val charges = CustomerCharges.selectAll()
             .where { CustomerCharges.customerId eq customerId }
-            .orderBy(CustomerCharges.date, SortOrder.DESC)
+            .orderBy(CustomerCharges.date to SortOrder.DESC, CustomerCharges.id to SortOrder.DESC)
             .map { it.toCharge() }
 
         val payments = CustomerPayments.selectAll()
@@ -90,16 +90,13 @@ class CustomerRepository {
 
     /** Creates (chargeId == null) or updates an invoice, and takes what we sold out of the stock. */
     suspend fun saveCharge(customerId: Long, chargeId: Long?, input: CustomerChargeInput): Unit = Db.tx {
-        // A credit sale may have opened the invoice of the day while this one was being writen.
-        val sameDay = findCharge(customerId, input.date)
         // Null also when the invoice is gone, because its sales were cancelled in the meantime.
         val oldDate = chargeId?.let { id ->
             CustomerCharges.selectAll().where { CustomerCharges.id eq id }.firstOrNull()?.get(CustomerCharges.date)
         }
         val existingId = chargeId.takeIf { oldDate != null }
-        if (existingId != null && oldDate != input.date && sameDay != null) throw InvoiceDateTakenException()
 
-        val id = existingId ?: sameDay ?: createCharge(customerId, input.date)
+        val id = existingId ?: createCharge(customerId, input.date)
         val removedSaleItems = saleItemsOf(input.removedLineIds)
         CustomerChargeLines.saveLines(CustomerChargeLines.chargeId, id, input.lines, input.removedLineIds, stockSign = -1)
         if (chargeLines(id).isEmpty()) throw InvoiceGoneException()
@@ -109,7 +106,7 @@ class CustomerRepository {
 
         CustomerCharges.update({ CustomerCharges.id eq id }) {
             it[date] = input.date
-            if (existingId != null || input.notes.isNotBlank()) it[notes] = input.notes
+            it[notes] = input.notes
         }
         updateChargeTotal(id)
     }
@@ -129,6 +126,7 @@ class CustomerRepository {
         if (lines.isEmpty()) return
         val parts = Parts.selectAll().where { Parts.id inList lines.map { it.partId!! } }.toList()
         val costs = parts.associate { it[Parts.id].value to it[Parts.costPriceCents] }
+        val missingVat = missingVatByPrice()
         val wholesale = isWholesale(customer)
         val vatByPart = parts.associate { it[Parts.id].value to if (wholesale) 0 else it[Parts.vatRate] }
 
@@ -146,6 +144,7 @@ class CustomerRepository {
                 it[quantity] = line.quantity
                 it[unitPriceCents] = line.unitPriceCents
                 it[unitCostCents] = costs.getValue(line.partId)
+                it[costVatRate] = missingVat[line.partId to costs.getValue(line.partId)]
                 it[vatRate] = vatByPart.getValue(line.partId)
             }
             CustomerChargeLines.update({ CustomerChargeLines.id eq line.id!! }) { it[saleItemId] = item }
@@ -257,7 +256,7 @@ class CustomerRepository {
 internal fun isWholesale(customerId: Long): Boolean =
     Customers.selectAll().where { Customers.id eq customerId }.first()[Customers.useWholesale]
 
-/** The newest one, as old data can have more than one invoice in a day. */
+/** The newest one, as a day can have more than one invoice. */
 internal fun findCharge(customerId: Long, date: LocalDate): Long? = CustomerCharges.selectAll()
     .where { (CustomerCharges.customerId eq customerId) and (CustomerCharges.date eq date) }
     .maxOfOrNull { it[CustomerCharges.id].value }

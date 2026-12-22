@@ -1,13 +1,14 @@
 package gr.motobro.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import gr.motobro.data.DuplicateSkuException
 import gr.motobro.data.PartInput
 import gr.motobro.data.PartRepository
 import gr.motobro.data.PartWithFitments
-import gr.motobro.data.Supplier
+import gr.motobro.data.PartOffer
 import gr.motobro.data.SupplierRepository
 import gr.motobro.data.nameKey
 import kotlinx.coroutines.CoroutineScope
@@ -26,9 +27,20 @@ class PartsViewModel(
         private set
     private var saving = false
 
-    /** For the order list, who each part is bought from. */
-    var supplierByPart by mutableStateOf(mapOf<Long, Supplier>())
+    /** For the order list, who each part was bought from. */
+    var offersByPart by mutableStateOf(mapOf<Long, List<PartOffer>>())
         private set
+    /** partId -> supplierId, picked by hand for parts that have more than one supplier. */
+    private val picked = mutableStateMapOf<Long, Long>()
+
+    /** Null when there is no supplier, or there are more and nobody picked yet. */
+    fun offerFor(partId: Long): PartOffer? {
+        val offers = offersByPart[partId].orEmpty()
+        return offers.singleOrNull() ?: offers.firstOrNull { it.supplier.id == picked[partId] }
+    }
+
+    fun pickSupplier(partId: Long, supplierId: Long) { picked[partId] = supplierId }
+    fun unpickSupplier(partId: Long) { picked.remove(partId) }
 
     /** Distinct non-blank categories currently in use, for the filter and the dialog suggestions. */
     val categories: List<String>
@@ -57,7 +69,7 @@ class PartsViewModel(
 
     fun refresh() = scope.launch {
         allParts = repo.listActive()
-        supplierByPart = supplierRepo.supplierByPart()
+        offersByPart = supplierRepo.offersByPart()
         // The filter's button is gone with its last part, so nobody could turn it off.
         if (categoryFilter !in categories) categoryFilter = null
         loading = false

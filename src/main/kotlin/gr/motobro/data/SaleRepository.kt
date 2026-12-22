@@ -42,19 +42,9 @@ class SaleRepository {
 
     /** The buying prices, for the profit. Deleted parts count too, as they were sold. */
     suspend fun listCosts(): Costs = Db.tx {
-        // Oldest first, so the newest invoice stays in the map.
-        // 0 when the invoice price has VAT inside already.
-        val vatByPrice = (SupplierInvoiceLines innerJoin SupplierInvoices).selectAll()
-            .orderBy(SupplierInvoices.invoiceDate to SortOrder.ASC, SupplierInvoiceLines.id to SortOrder.ASC)
-            .mapNotNull { row ->
-                val invoiceRate = row[SupplierInvoices.vatRate]
-                val rate = if (invoiceRate == 0) 0 else row[SupplierInvoiceLines.vatRate] ?: invoiceRate
-                row[SupplierInvoiceLines.partId]?.let { (it.value to row[SupplierInvoiceLines.unitPriceCents]) to rate }
-            }
-            .toMap()
         val parts = Parts.selectAll().toList()
         Costs(
-            vatByPrice,
+            missingVatByPrice(),
             parts.associate { it[Parts.id].value to it[Parts.costPriceCents] },
             parts.associate { it[Parts.id].value to it[Parts.vatRate] },
         )
@@ -96,6 +86,7 @@ class SaleRepository {
                 it[quantity] = line.quantity
                 it[unitPriceCents] = line.unitPriceCents
                 it[unitCostCents] = line.unitCostCents
+                it[costVatRate] = line.costVatRate
                 it[vatRate] = vatByPart.getValue(line.partId)
             }
         }
@@ -185,5 +176,6 @@ class SaleRepository {
         unitPriceCents = this[SaleItems.unitPriceCents],
         unitCostCents = this[SaleItems.unitCostCents],
         vatRate = this[SaleItems.vatRate] ?: VAT_RATE,
+        costVatRate = this[SaleItems.costVatRate],
     )
 }

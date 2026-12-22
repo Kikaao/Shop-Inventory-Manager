@@ -14,9 +14,11 @@ class PartRepository {
 
     /** All non-deleted parts with their fitments. Search/filtering happens in memory (Greek-aware). */
     suspend fun listActive(): List<PartWithFitments> = Db.tx {
+        val missingVat = missingVatByPrice()
         val parts = Parts.selectAll()
             .where { Parts.isDeleted eq false }
             .map { it.toPart() }
+            .map { it.copy(costVatRate = missingVat[it.id to it.costPriceCents] ?: 0) }
             .sortedByName { it.name }
 
         val ids = parts.map { it.id }

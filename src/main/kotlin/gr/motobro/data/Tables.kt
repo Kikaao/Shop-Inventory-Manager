@@ -80,6 +80,8 @@ object SupplierInvoiceLines : InvoiceLineTable("supplier_invoice_lines") {
     val invoiceId = reference("invoice_id", SupplierInvoices, onDelete = ReferenceOption.CASCADE)
     // Null on old lines, they follow the rate of their invoice.
     val vatRate = integer("vat_rate").nullable()
+    // The code the supplier uses for this part, to say on the phone.
+    val supplierCode = varchar("supplier_code", 64).default("")
 }
 
 // Payments may target a specific invoice (partial payments) or be general (invoiceId = null).
@@ -142,6 +144,7 @@ object SaleItems : LongIdTable("sale_items") {
     val quantity = integer("quantity")
     val unitPriceCents = long("unit_price_cents")
     val unitCostCents = long("unit_cost_cents")
+    val costVatRate = integer("cost_vat_rate").nullable() // VAT missing from the buying price, null = unknown
     val vatRate = integer("vat_rate").nullable() // 0 = wholesale, null = sold before rates were saved
 }
 

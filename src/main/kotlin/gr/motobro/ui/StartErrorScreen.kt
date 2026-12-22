@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +28,7 @@ import javax.swing.filechooser.FileNameExtensionFilter
 fun StartErrorScreen(error: Exception, onRetry: () -> Unit) {
     var restoreError by remember { mutableStateOf<String?>(null) }
 
-    MaterialTheme {
+    AppTheme(dark = false) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.padding(24.dp)) {
                 Text("Τα δεδομένα δεν άνοιξαν", style = MaterialTheme.typography.headlineSmall)
@@ -48,8 +46,8 @@ fun StartErrorScreen(error: Exception, onRetry: () -> Unit) {
                 }
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onRetry) { Text("Δοκιμή ξανά") }
-                    OutlinedButton(onClick = {
+                    MainButton("Δοκιμή ξανά", onRetry)
+                    PlainButton("Επαναφορά από αντίγραφο…", {
                         pickBackup()?.let { file ->
                             try {
                                 Backup.restore(file)
@@ -58,7 +56,7 @@ fun StartErrorScreen(error: Exception, onRetry: () -> Unit) {
                                 restoreError = "Η επαναφορά δεν έγινε. Ελέγξτε ότι διαλέξατε αντίγραφο του MotoBro. (${e.message})"
                             }
                         }
-                    }) { Text("Επαναφορά από αντίγραφο…") }
+                    })
                 }
             }
         }

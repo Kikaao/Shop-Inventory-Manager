@@ -9,6 +9,13 @@ data class Supplier(
     val notes: String,
 )
 
+/** What one supplier asked for a part the last time, and their code for it. */
+data class PartOffer(
+    val supplier: Supplier,
+    val code: String,
+    val priceCents: Long, // with VAT, what we really pay
+)
+
 data class SupplierWithBalance(
     val supplier: Supplier,
     val owedCents: Long,

@@ -16,7 +16,18 @@ data class Part(
     val shelfLocation: String,
     val lowStockThreshold: Int?,
     val vatRate: Int = VAT_RATE,
+    val costVatRate: Int = 0, // VAT that is missing from costPriceCents, 0 when it's inside already
 ) {
+    /** What we really paid. The saved price is the one written on the supplier's invoice. */
+    val fullCostCents: Long get() = costPriceCents + vatOf(costPriceCents, costVatRate)
+
+    /** The buying price the way an invoice needs it, plusVat = the invoice adds the VAT at the end. */
+    fun costForInvoice(plusVat: Boolean): Long = when {
+        !plusVat -> fullCostCents
+        costVatRate > 0 -> costPriceCents
+        else -> withoutVat(costPriceCents, vatRate)
+    }
+
     val isLowStock: Boolean get() = lowStockThreshold != null && quantity <= lowStockThreshold
     // Twice the limit. A limit of 0 means "tell me when it runs out", so at least one is ordered.
     val orderQuantity: Int get() = maxOf((lowStockThreshold ?: 0) * 2, 1)

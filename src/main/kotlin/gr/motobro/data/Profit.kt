@@ -18,7 +18,8 @@ class Costs(
         // Often the part is sold first and the supplier's invoice is written later, so the price of today is used.
         val unit = item.unitCostCents.takeIf { it > 0 } ?: priceNow[item.partId]?.takeIf { it > 0 } ?: return null
         val net = unit * item.quantity
-        return net + vatOf(net, vatByPrice[item.partId to unit] ?: 0)
+        // When the price on the invoice is corected later it's not found anymore, so the sale remembers its VAT.
+        return net + vatOf(net, vatByPrice[item.partId to unit] ?: item.costVatRate ?: 0)
     }
 }
 
@@ -41,4 +42,4 @@ fun profitOf(items: List<SaleItem>, costs: Costs): Profit = items.fold(Profit())
 }
 
 /** Rounds to the nearest cent. */
-private fun withoutVat(cents: Long, rate: Int): Long = Math.floorDiv(cents * 200 + 100 + rate, 2L * (100 + rate))
+internal fun withoutVat(cents: Long, rate: Int): Long = Math.floorDiv(cents * 200 + 100 + rate, 2L * (100 + rate))

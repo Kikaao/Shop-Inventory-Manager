@@ -1,0 +1,522 @@
+package gr.motobro.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+/** The big title at the top of every page, with a summary under it. */
+@Composable
+fun PageBar(title: String, subtitle: String = "", actions: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        actions()
+    }
+}
+
+/** What is under the title. */
+@Composable
+fun PageContent(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
+}
+
+/** The one main action of a page or popup. large is for the one next to the page title. */
+@Composable
+fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, large: Boolean = false) {
+    Button(
+        onClick,
+        modifier.heightIn(min = if (large) 48.dp else 38.dp),
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        contentPadding = PaddingValues(horizontal = if (large) 20.dp else 16.dp),
+    ) {
+        Text(text, fontSize = if (large) 16.sp else 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/** Every other button. selected is for when it's one choice out of many. */
+@Composable
+fun PlainButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    selected: Boolean = false,
+    small: Boolean = false,
+    sidePadding: Dp = 12.dp,
+) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick,
+        modifier.height(if (small) 28.dp else 38.dp).semantics { this.selected = selected },
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (selected) colors.onSurface else colors.surface,
+            contentColor = if (selected) colors.surface else if (danger) colors.error else colors.onSurface,
+        ),
+        border = BorderStroke(1.dp, if (selected) colors.onSurface else colors.outline),
+        contentPadding = PaddingValues(horizontal = sidePadding),
+    ) {
+        Text(
+            text,
+            style = if (small) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The small x at the end of a row. */
+@Composable
+fun RemoveButton(description: String, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(28.dp)) {
+        Icon(Icons.Filled.Close, description, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A text field with its label above. name is only for screen readers, when there is no label. large is for the search of a page. */
+@Composable
+fun Field(
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String = "",
+    name: String = label ?: placeholder,
+    small: Boolean = false,
+    alignEnd: Boolean = false,
+    minLines: Int = 1,
+    large: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val focus = remember { MutableInteractionSource() }
+    LabeledBox(label, modifier) {
+        BasicTextField(
+            value, onChange,
+            Modifier.fillMaxWidth().semantics { contentDescription = name },
+            textStyle = fieldStyle(alignEnd, large),
+            singleLine = minLines == 1,
+            minLines = minLines,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+            interactionSource = focus,
+            decorationBox = { FieldFrame(value.isEmpty(), placeholder, focus, small, alignEnd, minLines, trailing, it, large) },
+        )
+    }
+}
+
+/** The same, for fields that also control what is selected. */
+@Composable
+fun Field(
+    value: TextFieldValue,
+    onChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    name: String,
+    small: Boolean = false,
+    alignEnd: Boolean = false,
+) {
+    val focus = remember { MutableInteractionSource() }
+    LabeledBox(null, modifier) {
+        BasicTextField(
+            value, onChange,
+            Modifier.fillMaxWidth().semantics { contentDescription = name },
+            textStyle = fieldStyle(alignEnd),
+            singleLine = true,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+            interactionSource = focus,
+            decorationBox = { FieldFrame(value.text.isEmpty(), "", focus, small, alignEnd, 1, null, it) },
+        )
+    }
+}
+
+@Composable
+fun LabeledBox(label: String?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier) {
+        if (label != null) {
+            Text(
+                label,
+                Modifier.padding(bottom = 3.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        content()
+    }
+}
+
+@Composable
+private fun fieldStyle(alignEnd: Boolean, large: Boolean = false) = MaterialTheme.typography.bodyLarge.copy(
+    fontSize = if (large) 17.sp else 15.sp,
+    color = MaterialTheme.colorScheme.onSurface,
+    textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+)
+
+@Composable
+private fun FieldFrame(
+    empty: Boolean,
+    placeholder: String,
+    focus: InteractionSource,
+    small: Boolean,
+    alignEnd: Boolean,
+    minLines: Int,
+    trailing: (@Composable () -> Unit)?,
+    textField: @Composable () -> Unit,
+    large: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val focused by focus.collectIsFocusedAsState()
+    val height = if (minLines > 1) Modifier.padding(0.dp) else Modifier.height(if (large) 50.dp else if (small) 28.dp else 38.dp)
+    Row(
+        Modifier.fillMaxWidth()
+            .then(height)
+            .background(colors.surface, MaterialTheme.shapes.small)
+            .border(if (focused || large) 2.dp else 1.dp, if (focused) colors.primary else colors.outline, MaterialTheme.shapes.small)
+            .padding(horizontal = if (large) 14.dp else if (small) 8.dp else 10.dp, vertical = if (minLines > 1) 7.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f), propagateMinConstraints = true) {
+            if (empty && placeholder.isNotEmpty()) {
+                Text(
+                    placeholder,
+                    fontSize = if (large) 17.sp else 15.sp,
+                    color = colors.onSurfaceVariant,
+                    textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            textField()
+        }
+        trailing?.invoke()
+    }
+}
+
+/** A field that opens a list to choose from. options = text and what happens when it's picked. */
+@Composable
+fun SelectField(text: String, options: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier, label: String? = null) {
+    var open by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    LabeledBox(label, modifier) {
+        Box {
+            Row(
+                Modifier.fillMaxWidth().height(38.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(colors.surface)
+                    .border(1.dp, colors.outline, MaterialTheme.shapes.small)
+                    .clickable(role = Role.DropdownList) { open = true }
+                    .padding(start = 10.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (option, onPick) ->
+                    DropdownMenuItem(
+                        text = { Text(option, fontWeight = if (option == text) FontWeight.SemiBold else FontWeight.Normal) },
+                        onClick = { open = false; onPick() },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CheckRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onChange).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Checkbox(checked, onCheckedChange = null, colors = CheckboxDefaults.colors(uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant))
+        Text(text)
+    }
+}
+
+/** White box with a thin border. */
+@Composable
+fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+            .padding(1.dp),
+        content = content,
+    )
+}
+
+@Composable
+fun PanelTitle(text: String) {
+    Text(text, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
+    HorizontalDivider()
+}
+
+/** Column of a table: either a fixed width or a share of the free space. Numbers go to the end, badges in the center. */
+class TableColumn(
+    val title: String,
+    val width: Dp = 0.dp,
+    val weight: Float = 0f,
+    val end: Boolean = false,
+    val center: Boolean = false,
+)
+
+@Composable
+fun RowScope.Cell(column: TableColumn, content: @Composable () -> Unit) {
+    Box(
+        if (column.weight > 0) Modifier.weight(column.weight) else Modifier.width(column.width),
+        contentAlignment = if (column.end) Alignment.CenterEnd else if (column.center) Alignment.Center else Alignment.CenterStart,
+    ) { content() }
+}
+
+@Composable
+fun RowScope.TextCell(
+    column: TableColumn,
+    text: String,
+    bold: Boolean = false,
+    quiet: Boolean = false,
+    small: Boolean = false,
+    maxLines: Int = 2,
+    color: Color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+) = Cell(column) {
+    Text(
+        text,
+        style = if (quiet || small) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+        color = color,
+        // An amount cut in the middle could be read wrong, so only texts get dots.
+        maxLines = if (column.end) 1 else maxLines,
+        softWrap = !column.end,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+fun TableHeader(columns: List<TableColumn>, gap: Dp = 12.dp) {
+    Row(
+        Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(gap),
+    ) {
+        columns.forEach { column ->
+            Cell(column) {
+                Text(
+                    column.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    HorizontalDivider(thickness = 2.dp)
+}
+
+@Composable
+fun TableRow(
+    height: Dp = 36.dp,
+    gap: Dp = 12.dp,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = height)
+            .padding(horizontal = 12.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        content = content,
+    )
+    HorizontalDivider()
+}
+
+/** How many are left, in red when it's time to order. */
+@Composable
+fun StockBadge(quantity: Int, low: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        "$quantity",
+        Modifier.background(if (low) colors.errorContainer else Color.Transparent, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 2.dp),
+        color = if (low) colors.error else colors.onSurface,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+    )
+}
+
+/** Looks like the label on the shelf. */
+@Composable
+fun ShelfLabel(text: String) {
+    if (text.isBlank()) return
+    Text(
+        text,
+        Modifier.border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** The line that seperates groups inside a table. */
+@Composable
+fun GroupRow(title: String, details: String = "") {
+    Row(
+        Modifier.fillMaxWidth().background(LocalExtraColors.current.group).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(details, style = MaterialTheme.typography.bodyMedium)
+    }
+    HorizontalDivider()
+}
+
+/** One line of the list that opens under a search field. */
+@Composable
+fun ResultRow(text: String, details: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f))
+        Text(details, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun Loading() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+}
+
+@Composable
+fun EmptyText(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun ErrorText(text: String) {
+    Text(text, color = MaterialTheme.colorScheme.error)
+}
+
+/** closeOnClickOutside is off for forms, a click by mistake would lose everything that was typed. */
+@Composable
+fun Popup(
+    title: String,
+    onClose: () -> Unit,
+    width: Dp = 460.dp,
+    closeOnClickOutside: Boolean = false,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(dismissOnClickOutside = closeOnClickOutside, usePlatformDefaultWidth = false)) {
+        Surface(
+            Modifier.width(width),
+            shape = MaterialTheme.shapes.small,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column {
+                Text(title, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.titleMedium)
+                HorizontalDivider()
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content,
+                )
+                HorizontalDivider()
+                Row(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    content = actions,
+                )
+            }
+        }
+    }
+}
+
+/** A short question or message. */
+@Composable
+fun MessagePopup(title: String, text: String, onClose: () -> Unit, actions: @Composable RowScope.() -> Unit) {
+    Popup(title, onClose, closeOnClickOutside = true, actions = actions) { Text(text) }
+}

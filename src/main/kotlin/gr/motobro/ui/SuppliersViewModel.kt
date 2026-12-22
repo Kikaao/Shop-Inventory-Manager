@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import gr.motobro.data.InsufficientStockException
-import gr.motobro.data.InvoiceDateTakenException
 import gr.motobro.data.Part
 import gr.motobro.data.PartDeletedException
 import gr.motobro.data.PartInput
@@ -50,6 +49,9 @@ class SuppliersViewModel(
     var parts by mutableStateOf(listOf<PartWithFitments>())
         private set
     var otherDayDialogOpen by mutableStateOf(false)
+    /** partId -> the code of the selected supplier, to fill in new invoice lines. */
+    var supplierCodes by mutableStateOf(mapOf<Long, String>())
+        private set
     private var saving = false
 
     /** Set by the host, because an invoice also changes the stock. */
@@ -99,7 +101,18 @@ class SuppliersViewModel(
         refresh()
     }
 
-    /** One invoice per day: opens the one of that day, or starts it. */
+    fun openNewInvoice() = scope.launch {
+        val id = selectedSupplierId ?: return@launch
+        val fresh = repo.getLedger(id)
+        ledger = fresh
+        startInvoice(LocalDate.now(), fresh)
+    }
+
+    // Most suppliers write their prices the same way every time, so the VAT starts like the last invoice.
+    private fun startInvoice(date: LocalDate, fresh: SupplierLedger) =
+        show(InvoiceDraft(id = null, startDate = date, startVatRate = fresh.invoices.firstOrNull()?.invoice?.vatRate ?: 0))
+
+    /** Opens the newest invoice of that day, or starts one if there is nothing yet. */
     fun openDay(date: LocalDate) = scope.launch {
         val id = selectedSupplierId ?: return@launch
         otherDayDialogOpen = false
@@ -109,7 +122,7 @@ class SuppliersViewModel(
         if (sameDay != null) {
             open(sameDay)
         } else {
-            show(InvoiceDraft(id = null, startDate = date, startVatRate = fresh.invoices.firstOrNull()?.invoice?.vatRate ?: 0))
+            startInvoice(date, fresh)
         }
     }
 
@@ -134,7 +147,13 @@ class SuppliersViewModel(
 
     /** Called when the invoice page shows, as the parts may have changed on their own page. */
     fun loadParts() {
-        scope.launch { parts = partRepo.listActive() }
+        val id = selectedSupplierId
+        scope.launch {
+            supplierCodes = repo.offersByPart().mapValues { (_, offers) ->
+                offers.firstOrNull { it.supplier.id == id }?.code ?: ""
+            }
+            parts = partRepo.listActive()
+        }
     }
 
     fun closeDraft() {
@@ -185,8 +204,6 @@ class SuppliersViewModel(
                 onDataChanged?.invoke()
             } catch (e: InsufficientStockException) {
                 draftError = "Δεν γίνεται να αφαιρεθούν ${e.requested} τεμ. από «${e.partName}», γιατί στο απόθεμα υπάρχουν μόνο ${e.available}."
-            } catch (e: InvoiceDateTakenException) {
-                draftError = "Υπάρχει ήδη τιμολόγιο για αυτή την ημέρα. Ανοίξτε εκείνο για να προσθέσετε είδη."
             } catch (e: PartDeletedException) {
                 draftError = "Το «${e.partName}» έχει διαγραφεί από τα ανταλλακτικά. Αφαιρέστε το από το τιμολόγιο."
             } finally {

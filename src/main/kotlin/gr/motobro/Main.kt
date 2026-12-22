@@ -1,36 +1,34 @@
 package gr.motobro
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Analytics
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.LocalShipping
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +38,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -53,13 +58,18 @@ import gr.motobro.data.SettingsRepository
 import gr.motobro.data.SupplierRepository
 import gr.motobro.ui.AnalysisScreen
 import gr.motobro.ui.AnalysisViewModel
+import gr.motobro.ui.AppTheme
 import gr.motobro.ui.BackupScreen
 import gr.motobro.ui.BackupViewModel
 import gr.motobro.ui.CustomersScreen
 import gr.motobro.ui.CustomersViewModel
+import gr.motobro.ui.LocalExtraColors
 import gr.motobro.ui.LowStockScreen
+import gr.motobro.ui.MainButton
+import gr.motobro.ui.MessagePopup
 import gr.motobro.ui.PartsScreen
 import gr.motobro.ui.PartsViewModel
+import gr.motobro.ui.PlainButton
 import gr.motobro.ui.SalesScreen
 import gr.motobro.ui.SalesViewModel
 import gr.motobro.ui.SettingsDialog
@@ -73,13 +83,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 
 enum class Section(val label: String, val icon: ImageVector) {
-    PARTS("Ανταλλακτικά", Icons.Filled.Build),
-    LOW_STOCK("Χαμηλό στοκ", Icons.Filled.Warning),
-    SUPPLIERS("Προμηθευτές", Icons.Filled.LocalShipping),
-    CUSTOMERS("Πελάτες", Icons.Filled.Person),
-    SALES("Πωλήσεις", Icons.AutoMirrored.Filled.ReceiptLong),
-    ANALYSIS("Ανάλυση", Icons.Filled.Analytics),
-    BACKUP("Αντίγραφο", Icons.Filled.Backup),
+    PARTS("Ανταλλακτικά", Icons.Outlined.Build),
+    LOW_STOCK("Χαμηλό στοκ", Icons.Outlined.WarningAmber),
+    SUPPLIERS("Προμηθευτές", Icons.Outlined.LocalShipping),
+    CUSTOMERS("Πελάτες", Icons.Outlined.Person),
+    SALES("Πωλήσεις", Icons.AutoMirrored.Outlined.ReceiptLong),
+    ANALYSIS("Ανάλυση", Icons.Outlined.BarChart),
+    BACKUP("Αντίγραφο", Icons.Outlined.SaveAlt),
 }
 
 fun main() {
@@ -161,46 +171,17 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
         backupVm.autoBackupOnStartup()
     }
 
-    MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "MotoBro",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
+    AppTheme(darkMode) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Row(Modifier.fillMaxSize()) {
+                Sidebar(section, partsVm.lowStockParts.size, onSelect = { section = it }, onSettings = { showSettings = true })
+                Column(Modifier.weight(1f)) {
                     if (backupVm.autoBackupFailed) {
-                        Text("Το αυτόματο αντίγραφο απέτυχε — δείτε «Αντίγραφο»", color = MaterialTheme.colorScheme.error)
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Ρυθμίσεις")
-                    }
-                }
-                HorizontalDivider()
-
-                Row(Modifier.weight(1f)) {
-                    val lowStockCount = partsVm.lowStockParts.size
-                    NavigationRail {
-                        Section.entries.forEach { s ->
-                            NavigationRailItem(
-                                selected = section == s,
-                                onClick = { section = s },
-                                icon = {
-                                    if (s == Section.LOW_STOCK && lowStockCount > 0) {
-                                        BadgedBox(badge = { Badge { Text("$lowStockCount") } }) {
-                                            Icon(s.icon, contentDescription = s.label)
-                                        }
-                                    } else {
-                                        Icon(s.icon, contentDescription = s.label)
-                                    }
-                                },
-                                label = { Text(s.label) },
-                            )
-                        }
+                        Text(
+                            "Το αυτόματο αντίγραφο απέτυχε — δείτε «Αντίγραφο»",
+                            Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                     when (section) {
                         Section.PARTS -> PartsScreen(partsVm)
@@ -244,12 +225,11 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
             }
 
             failure?.let { e ->
-                AlertDialog(
-                    onDismissRequest = { failure = null },
-                    title = { Text("Η ενέργεια δεν ολοκληρώθηκε") },
-                    text = { Text("Κάτι πήγε στραβά και η τελευταία ενέργεια μπορεί να μην αποθηκεύτηκε. Δοκιμάστε ξανά.\n\nΛεπτομέρειες: ${e.message}") },
-                    confirmButton = { Button(onClick = { failure = null }) { Text("Εντάξει") } },
-                )
+                MessagePopup(
+                    "Η ενέργεια δεν ολοκληρώθηκε",
+                    "Κάτι πήγε στραβά και η τελευταία ενέργεια μπορεί να μην αποθηκεύτηκε. Δοκιμάστε ξανά.\n\nΛεπτομέρειες: ${e.message}",
+                    onClose = { failure = null },
+                ) { MainButton("Εντάξει", { failure = null }) }
             }
 
             val unsaved = when {
@@ -260,21 +240,88 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
             }
             LaunchedEffect(closing) { if (closing && unsaved == null) onExit() }
             if (closing && unsaved != null) {
-                AlertDialog(
-                    onDismissRequest = onStay,
-                    title = { Text("Έξοδος χωρίς αποθήκευση;") },
-                    text = {
-                        Text(
-                            if (unsaved == Section.SALES) "Υπάρχει πώληση που δεν έχει καταχωρηθεί και θα χαθεί."
-                            else "Υπάρχει τιμολόγιο που δεν έχει αποθηκευτεί (${unsaved.label}) και οι αλλαγές του θα χαθούν.",
-                        )
-                    },
-                    confirmButton = { Button(onClick = { section = unsaved; onStay() }) { Text("Επιστροφή") } },
-                    dismissButton = {
-                        TextButton(onClick = onExit) { Text("Έξοδος χωρίς αποθήκευση", color = MaterialTheme.colorScheme.error) }
-                    },
-                )
+                MessagePopup(
+                    "Έξοδος χωρίς αποθήκευση;",
+                    if (unsaved == Section.SALES) "Υπάρχει πώληση που δεν έχει καταχωρηθεί και θα χαθεί."
+                    else "Υπάρχει τιμολόγιο που δεν έχει αποθηκευτεί (${unsaved.label}) και οι αλλαγές του θα χαθούν.",
+                    onClose = onStay,
+                ) {
+                    PlainButton("Έξοδος χωρίς αποθήκευση", onExit, danger = true)
+                    MainButton("Επιστροφή", { section = unsaved; onStay() })
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun Sidebar(section: Section, lowStockCount: Int, onSelect: (Section) -> Unit, onSettings: () -> Unit) {
+    Column(
+        Modifier.width(220.dp).fillMaxHeight().background(LocalExtraColors.current.sidebar).padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Logo()
+        Section.entries.forEach { s ->
+            SidebarItem(s.label, s.icon, selected = section == s, onClick = { onSelect(s) }) {
+                if (s == Section.LOW_STOCK && lowStockCount > 0) {
+                    Text(
+                        "$lowStockCount",
+                        Modifier.background(MaterialTheme.colorScheme.primary, CircleShape).padding(horizontal = 8.dp, vertical = 1.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        SidebarItem("Ρυθμίσεις", Icons.Outlined.Settings, selected = false, onClick = onSettings)
+    }
+}
+
+// The sidebar is dark in both themes.
+private val sidebarText = Color(0xFFC3C7CD)
+
+@Composable
+private fun Logo() {
+    val orange = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.padding(start = 10.dp, top = 4.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Canvas(Modifier.size(width = 16.dp, height = 26.dp)) {
+            val slant = 6.dp.toPx()
+            drawPath(
+                Path().apply {
+                    moveTo(slant, 0f)
+                    lineTo(size.width, 0f)
+                    lineTo(size.width - slant, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                },
+                orange,
+            )
+        }
+        Text("MOTOBRO", color = Color.White, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SidebarItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit, badge: @Composable () -> Unit = {}) {
+    val color = if (selected) Color.White else sidebarText
+    Row(
+        Modifier.fillMaxWidth().height(48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(if (selected) LocalExtraColors.current.sidebarSelected else Color.Transparent)
+            .border(2.dp, if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.small)
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, contentDescription = null, Modifier.size(20.dp), tint = color)
+        Text(label, Modifier.weight(1f), color = color, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        badge()
     }
 }
