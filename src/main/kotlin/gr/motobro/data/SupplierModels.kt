@@ -14,6 +14,7 @@ data class PartOffer(
     val supplier: Supplier,
     val code: String,
     val priceCents: Long, // with VAT, what we really pay
+    val onInvoice: Boolean = true, // false = only chosen on the part, nothing was bought yet
 )
 
 data class SupplierWithBalance(

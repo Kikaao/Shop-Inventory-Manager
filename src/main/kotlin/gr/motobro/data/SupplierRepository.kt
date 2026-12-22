@@ -37,7 +37,10 @@ class SupplierRepository {
         }
     }
 
-    /** partId -> every supplier we bought it from, the latest one first. Deleted suppliers are left out. */
+    /**
+     * partId -> every supplier we bought it from, the latest one first, and the one chosen on the part
+     * even if nothing was bought from them yet. Deleted suppliers are left out.
+     */
     suspend fun offersByPart(): Map<Long, List<PartOffer>> = Db.tx {
         val newestFirst = (SupplierInvoiceLines innerJoin SupplierInvoices innerJoin Suppliers).selectAll()
             .where { Suppliers.isDeleted eq false }
@@ -48,7 +51,7 @@ class SupplierRepository {
             )
             .toList()
 
-        newestFirst.filter { it[SupplierInvoiceLines.partId] != null }
+        val bought = newestFirst.filter { it[SupplierInvoiceLines.partId] != null }
             .groupBy { it[SupplierInvoiceLines.partId]!!.value }
             .mapValues { (_, rows) ->
                 rows.groupBy { it[Suppliers.id].value }.values.map { own ->
@@ -63,6 +66,12 @@ class SupplierRepository {
                     )
                 }
             }
+        val chosen = (Parts innerJoin Suppliers).selectAll()
+            .where { Suppliers.isDeleted eq false }
+            .associate { it[Parts.id].value to it.toSupplier() }
+            .filter { (partId, supplier) -> bought[partId].orEmpty().none { it.supplier.id == supplier.id } }
+            .mapValues { (_, supplier) -> PartOffer(supplier, code = "", priceCents = 0, onInvoice = false) }
+        (bought.keys + chosen.keys).associateWith { bought[it].orEmpty() + listOfNotNull(chosen[it]) }
     }
 
     suspend fun getLedger(supplierId: Long): SupplierLedger = Db.tx {

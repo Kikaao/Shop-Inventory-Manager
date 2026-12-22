@@ -49,21 +49,26 @@ import androidx.compose.ui.unit.sp
 import gr.motobro.data.MAX_QUANTITY
 import gr.motobro.data.PartInput
 import gr.motobro.data.PartWithFitments
+import gr.motobro.data.Supplier
 import gr.motobro.data.nameKey
 import gr.motobro.data.startVatRate
 
 private val name = TableColumn("Ανταλλακτικό", weight = 1f)
 private val sku = TableColumn("Κωδικός", 130.dp)
+private val supplier = TableColumn("Προμηθευτής", 130.dp)
 private val stock = TableColumn("Απόθεμα", 80.dp, center = true)
 private val retail = TableColumn("Λιανική", 100.dp, end = true)
 private val wholesale = TableColumn("Χονδρική", 88.dp, end = true)
 private val shelf = TableColumn("Ράφι", 64.dp, center = true)
-private val columns = listOf(name, sku, stock, retail, wholesale, shelf)
+private val columns = listOf(name, sku, supplier, stock, retail, wholesale, shelf)
 
 private const val SHOWN_CATEGORIES = 7
 
 @Composable
 fun PartsScreen(vm: PartsViewModel) {
+    // A supplier's name may have changed on their own page.
+    LaunchedEffect(Unit) { vm.refresh() }
+
     Column(Modifier.fillMaxSize()) {
         val found = vm.filteredParts.size
         val low = vm.lowStockParts.size
@@ -88,7 +93,9 @@ fun PartsScreen(vm: PartsViewModel) {
                 else -> Panel(Modifier.fillMaxWidth()) {
                     TableHeader(columns)
                     LazyColumn {
-                        items(vm.filteredParts, key = { it.part.id }) { pw -> PartRow(pw, onClick = { vm.openEdit(pw) }) }
+                        items(vm.filteredParts, key = { it.part.id }) { pw ->
+                            PartRow(pw, vm.supplierOf(pw.part)?.name.orEmpty(), onClick = { vm.openEdit(pw) })
+                        }
                     }
                 }
             }
@@ -102,6 +109,8 @@ fun PartsScreen(vm: PartsViewModel) {
             onSave = vm::save,
             onDelete = vm::delete,
             onClose = vm::closeDialog,
+            suppliers = vm.suppliers,
+            invoiceSupplier = state.editing?.let { vm.invoiceSupplierOf(it.part) },
         )
     }
 }
@@ -149,7 +158,7 @@ internal fun Modifier.moveFocusOnEnter(onEnter: () -> Unit): Modifier = onPrevie
 }
 
 @Composable
-private fun PartRow(pw: PartWithFitments, onClick: () -> Unit) {
+private fun PartRow(pw: PartWithFitments, supplierName: String, onClick: () -> Unit) {
     val p = pw.part
     TableRow(height = 52.dp, onClick = onClick) {
         Cell(name) {
@@ -167,6 +176,7 @@ private fun PartRow(pw: PartWithFitments, onClick: () -> Unit) {
             }
         }
         TextCell(sku, p.sku, quiet = true)
+        TextCell(supplier, supplierName, quiet = true)
         Cell(stock) { StockBadge(p.quantity, p.isLowStock) }
         Cell(retail) { Text(formatCents(p.retailPriceCents), fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
         TextCell(wholesale, formatCents(p.wholesalePriceCents), quiet = true)
@@ -185,6 +195,8 @@ internal fun PartDialog(
     initialName: String = "",
     askQuantity: Boolean = true,
     initialQuantity: String = "0",
+    suppliers: List<Supplier> = emptyList(), // empty when the invoice will say the supplier
+    invoiceSupplier: Supplier? = null,
 ) {
     val editing = state.editing
     var sku by rememberSaveable { mutableStateOf(editing?.part?.sku ?: "") }
@@ -199,6 +211,7 @@ internal fun PartDialog(
     var typedVatRate by rememberSaveable { mutableStateOf(editing?.part?.vatRate?.toString()) }
     var shelf by rememberSaveable { mutableStateOf(editing?.part?.shelfLocation ?: "") }
     var threshold by rememberSaveable { mutableStateOf(editing?.part?.lowStockThreshold?.toString() ?: "") }
+    var supplierId by rememberSaveable { mutableStateOf(editing?.part?.supplierId) }
     val fitments = remember {
         (editing?.fitments?.map { it.brand to it.model } ?: emptyList()).toMutableStateList()
     }
@@ -278,6 +291,7 @@ internal fun PartDialog(
                     lowStockThreshold = thr,
                     fitments = fitments.toList(),
                     vatRate = vat!!,
+                    supplierId = supplierId,
                 )
             )
         }
@@ -319,26 +333,38 @@ internal fun PartDialog(
         val categorySuggestions = existingCategories.filter {
             it != category && matchesQuery(it, normalizeForSearch(category))
         }
-        ExposedDropdownMenuBox(
-            expanded = categoryMenuOpen && categorySuggestions.isNotEmpty(),
-            onExpandedChange = { categoryMenuOpen = it },
-        ) {
-            Field(
-                category, { category = it; categoryMenuOpen = true },
-                Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryEditable),
-                label = "Κατηγορία (προαιρετικό)",
-                trailing = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuOpen) },
-            )
-            ExposedDropdownMenu(
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ExposedDropdownMenuBox(
                 expanded = categoryMenuOpen && categorySuggestions.isNotEmpty(),
-                onDismissRequest = { categoryMenuOpen = false },
+                onExpandedChange = { categoryMenuOpen = it },
+                modifier = Modifier.weight(1f),
             ) {
-                categorySuggestions.forEach { suggestion ->
-                    DropdownMenuItem(
-                        text = { Text(suggestion) },
-                        onClick = { category = suggestion; categoryMenuOpen = false },
-                    )
+                Field(
+                    category, { category = it; categoryMenuOpen = true },
+                    Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryEditable),
+                    label = "Κατηγορία (προαιρετικό)",
+                    trailing = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuOpen) },
+                )
+                ExposedDropdownMenu(
+                    expanded = categoryMenuOpen && categorySuggestions.isNotEmpty(),
+                    onDismissRequest = { categoryMenuOpen = false },
+                ) {
+                    categorySuggestions.forEach { suggestion ->
+                        DropdownMenuItem(
+                            text = { Text(suggestion) },
+                            onClick = { category = suggestion; categoryMenuOpen = false },
+                        )
+                    }
                 }
+            }
+            if (suppliers.isNotEmpty()) {
+                val fromInvoices = invoiceSupplier?.let { "${it.name} (από τιμολόγιο)" } ?: "Χωρίς προμηθευτή"
+                SelectField(
+                    suppliers.firstOrNull { it.id == supplierId }?.name ?: fromInvoices,
+                    listOf(fromInvoices to { supplierId = null }) + suppliers.map { it.name to { supplierId = it.id } },
+                    Modifier.weight(1f),
+                    label = "Προμηθευτής",
+                )
             }
         }
         Field(

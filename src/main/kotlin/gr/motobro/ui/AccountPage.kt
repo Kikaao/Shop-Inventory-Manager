@@ -91,7 +91,6 @@ fun AccountView(
     prepaidLabel: String,
     error: String?,
     onNewInvoice: () -> Unit,
-    onOtherDay: () -> Unit,
     onPayment: () -> Unit,
     onEdit: () -> Unit,
     isEmpty: Boolean,
@@ -127,7 +126,6 @@ fun AccountView(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MainButton("Νέο τιμολόγιο", onNewInvoice)
-                PlainButton("Άλλη ημέρα…", onOtherDay)
                 PlainButton("Πληρωμή", onPayment)
             }
             PlainButton("Επεξεργασία στοιχείων", onEdit)

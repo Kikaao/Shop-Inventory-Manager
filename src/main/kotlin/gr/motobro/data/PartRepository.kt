@@ -54,6 +54,7 @@ class PartRepository {
             it[wholesalePriceCents] = input.wholesalePriceCents
             it[shelfLocation] = input.shelfLocation
             it[vatRate] = input.vatRate
+            it[supplierId] = input.supplierId
             it[lowStockThreshold] = input.lowStockThreshold
             it[createdAt] = now
             it[updatedAt] = now
@@ -77,6 +78,7 @@ class PartRepository {
             it[wholesalePriceCents] = input.wholesalePriceCents
             it[shelfLocation] = input.shelfLocation
             it[vatRate] = input.vatRate
+            it[supplierId] = input.supplierId
             it[lowStockThreshold] = input.lowStockThreshold
             it[updatedAt] = LocalDateTime.now()
         }
@@ -140,6 +142,7 @@ class PartRepository {
         shelfLocation = this[Parts.shelfLocation],
         lowStockThreshold = this[Parts.lowStockThreshold],
         vatRate = this[Parts.vatRate],
+        supplierId = this[Parts.supplierId]?.value,
     )
 }
 

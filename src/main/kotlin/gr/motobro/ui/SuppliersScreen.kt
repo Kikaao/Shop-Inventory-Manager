@@ -97,9 +97,6 @@ fun SuppliersScreen(vm: SuppliersViewModel) {
             onClose = vm::closeSupplierDialog,
         )
     }
-    if (vm.otherDayDialogOpen) {
-        OtherDayDialog(onOpen = { vm.openDay(it) }, onClose = { vm.otherDayDialogOpen = false })
-    }
     if (vm.paymentDialogOpen) {
         val outstandingInvoices = vm.ledger?.invoices?.filter { it.status != InvoiceStatus.PAID }.orEmpty()
         PaymentDialog(vm.ledger?.supplier?.name.orEmpty(), outstandingInvoices, vm.ledger?.owedCents ?: 0, onSave = vm::savePayment, onClose = vm::closePaymentDialog)
@@ -125,7 +122,6 @@ private fun SupplierLedgerView(ledger: gr.motobro.data.SupplierLedger, vm: Suppl
         prepaidLabel = "Προπληρωμένο υπόλοιπο",
         error = vm.draftError,
         onNewInvoice = { vm.openNewInvoice() },
-        onOtherDay = { vm.otherDayDialogOpen = true },
         onPayment = vm::openNewPayment,
         onEdit = { vm.openEditSupplier(SupplierWithBalance(ledger.supplier, ledger.owedCents)) },
         isEmpty = entries.isEmpty(),

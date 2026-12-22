@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -437,13 +441,34 @@ fun ShelfLabel(text: String) {
     )
 }
 
-/** The line that seperates groups inside a table. */
+/** The box to tick a row, null for rows that can't be ticked so their text still lines up. */
 @Composable
-fun GroupRow(title: String, details: String = "") {
-    Row(
-        Modifier.fillMaxWidth().background(LocalExtraColors.current.group).padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+fun TickBox(state: ToggleableState?, name: String, onClick: () -> Unit) {
+    // Bigger than the box itself, because a click next to it would open the row.
+    val area = Modifier.size(width = 28.dp, height = 32.dp)
+    if (state == null) {
+        Spacer(area)
+        return
+    }
+    Box(
+        area.triStateToggleable(state, role = Role.Checkbox, onClick = onClick).semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
     ) {
+        TriStateCheckbox(state, onClick = null, colors = CheckboxDefaults.colors(uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant))
+    }
+}
+
+/** The line that seperates groups inside a table. With onTick it has a box for the whole group. */
+@Composable
+fun GroupRow(title: String, details: String = "", ticked: ToggleableState? = null, onTick: () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().background(LocalExtraColors.current.group)
+            .then(if (ticked != null) Modifier.clickable(onClick = onTick) else Modifier)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        TickBox(ticked, title, onTick)
         Text(title, style = MaterialTheme.typography.titleSmall)
         Text(details, style = MaterialTheme.typography.bodyMedium)
     }

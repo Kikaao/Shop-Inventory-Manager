@@ -17,6 +17,7 @@ data class Part(
     val lowStockThreshold: Int?,
     val vatRate: Int = VAT_RATE,
     val costVatRate: Int = 0, // VAT that is missing from costPriceCents, 0 when it's inside already
+    val supplierId: Long? = null, // chosen by hand, null = follows the invoices
 ) {
     /** What we really paid. The saved price is the one written on the supplier's invoice. */
     val fullCostCents: Long get() = costPriceCents + vatOf(costPriceCents, costVatRate)
@@ -60,6 +61,7 @@ data class PartInput(
     val lowStockThreshold: Int?,
     val fitments: List<Pair<String, String>>,
     val vatRate: Int = VAT_RATE,
+    val supplierId: Long? = null,
 )
 
 /** existing = the part that already has the code, maybe writen in another way. */

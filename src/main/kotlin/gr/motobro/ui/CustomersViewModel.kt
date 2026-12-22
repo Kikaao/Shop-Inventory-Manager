@@ -49,7 +49,6 @@ class CustomersViewModel(
         private set
     var parts by mutableStateOf(listOf<PartWithFitments>())
         private set
-    var otherDayDialogOpen by mutableStateOf(false)
     private var saving = false
 
     /** Set by the host, because an invoice also changes the stock. */
@@ -100,20 +99,6 @@ class CustomersViewModel(
     }
 
     fun openNewInvoice() = show(InvoiceDraft(id = null, startDate = LocalDate.now()))
-
-    /** Opens the newest invoice of that day, or starts one if there is nothing yet. */
-    fun openDay(date: LocalDate) = scope.launch {
-        val id = selectedCustomerId ?: return@launch
-        otherDayDialogOpen = false
-        val fresh = repo.getLedger(id)
-        ledger = fresh
-        val sameDay = fresh.charges.map { it.charge }.filter { it.date == date }.maxByOrNull { it.id }
-        if (sameDay != null) {
-            open(sameDay)
-        } else {
-            show(InvoiceDraft(id = null, startDate = date))
-        }
-    }
 
     fun open(charge: CustomerCharge) {
         show(

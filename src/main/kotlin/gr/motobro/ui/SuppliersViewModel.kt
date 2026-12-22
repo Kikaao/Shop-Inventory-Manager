@@ -48,7 +48,6 @@ class SuppliersViewModel(
         private set
     var parts by mutableStateOf(listOf<PartWithFitments>())
         private set
-    var otherDayDialogOpen by mutableStateOf(false)
     /** partId -> the code of the selected supplier, to fill in new invoice lines. */
     var supplierCodes by mutableStateOf(mapOf<Long, String>())
         private set
@@ -103,27 +102,26 @@ class SuppliersViewModel(
 
     fun openNewInvoice() = scope.launch {
         val id = selectedSupplierId ?: return@launch
-        val fresh = repo.getLedger(id)
-        ledger = fresh
-        startInvoice(LocalDate.now(), fresh)
+        show(emptyDraft(id))
     }
 
-    // Most suppliers write their prices the same way every time, so the VAT starts like the last invoice.
-    private fun startInvoice(date: LocalDate, fresh: SupplierLedger) =
-        show(InvoiceDraft(id = null, startDate = date, startVatRate = fresh.invoices.firstOrNull()?.invoice?.vatRate ?: 0))
-
-    /** Opens the newest invoice of that day, or starts one if there is nothing yet. */
-    fun openDay(date: LocalDate) = scope.launch {
-        val id = selectedSupplierId ?: return@launch
-        otherDayDialogOpen = false
-        val fresh = repo.getLedger(id)
-        ledger = fresh
-        val sameDay = fresh.invoices.map { it.invoice }.filter { it.invoiceDate == date }.maxByOrNull { it.id }
-        if (sameDay != null) {
-            open(sameDay)
-        } else {
-            startInvoice(date, fresh)
+    /** From the low stock page: an invoice that already has these parts, with the pieces to order. */
+    fun openNewInvoice(supplierId: Long, parts: List<Part>) = scope.launch {
+        selectedSupplierId = supplierId
+        val offers = repo.offersByPart()
+        val newDraft = emptyDraft(supplierId)
+        parts.forEach { part ->
+            val offer = offers[part.id].orEmpty().firstOrNull { it.supplier.id == supplierId }
+            newDraft.addOrdered(part, offer)
         }
+        show(newDraft)
+    }
+
+    private suspend fun emptyDraft(supplierId: Long): InvoiceDraft {
+        val fresh = repo.getLedger(supplierId)
+        ledger = fresh
+        // Most suppliers write their prices the same way every time, so the VAT starts like the last invoice.
+        return InvoiceDraft(id = null, startDate = LocalDate.now(), startVatRate = fresh.invoices.firstOrNull()?.invoice?.vatRate ?: 0)
     }
 
     fun open(invoice: SupplierInvoice) {

@@ -96,9 +96,6 @@ fun CustomersScreen(vm: CustomersViewModel) {
             onClose = vm::closeCustomerDialog,
         )
     }
-    if (vm.otherDayDialogOpen) {
-        OtherDayDialog(onOpen = { vm.openDay(it) }, onClose = { vm.otherDayDialogOpen = false })
-    }
     if (vm.paymentDialogOpen) {
         val outstandingCharges = vm.ledger?.charges?.filter { it.status != ChargeStatus.PAID }.orEmpty()
         CustomerPaymentDialog(vm.ledger?.customer?.name.orEmpty(), outstandingCharges, vm.ledger?.owedCents ?: 0, onSave = vm::savePayment, onClose = vm::closePaymentDialog)
@@ -125,7 +122,6 @@ private fun CustomerLedgerView(ledger: gr.motobro.data.CustomerLedger, vm: Custo
         prepaidLabel = "Πιστωτικό υπόλοιπο",
         error = vm.draftError,
         onNewInvoice = { vm.openNewInvoice() },
-        onOtherDay = { vm.otherDayDialogOpen = true },
         onPayment = vm::openNewPayment,
         onEdit = { vm.openEditCustomer(CustomerWithBalance(ledger.customer, ledger.owedCents)) },
         isEmpty = entries.isEmpty(),

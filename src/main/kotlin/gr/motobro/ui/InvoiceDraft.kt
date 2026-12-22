@@ -10,8 +10,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import gr.motobro.data.InvoiceLine
 import gr.motobro.data.MAX_QUANTITY
 import gr.motobro.data.Part
+import gr.motobro.data.PartOffer
 import gr.motobro.data.VAT_RATE
 import gr.motobro.data.invoiceVat
+import gr.motobro.data.withoutVat
 import java.time.LocalDate
 
 /** One line while it's being edited. */
@@ -62,6 +64,17 @@ class InvoiceDraft(
 
     fun add(part: Part, priceCents: Long, supplierCode: String = "") {
         lines.add(InvoiceLineState(InvoiceLine(null, part.id, part.name, 1, priceCents, vatRate = part.vatRate, supplierCode = supplierCode), justAdded = true))
+    }
+
+    /** A part from the low stock page, with the last price of this supplier if there is one. */
+    fun addOrdered(part: Part, offer: PartOffer?) {
+        val plusVat = vatRate > 0
+        val price = when {
+            offer == null || offer.priceCents == 0L -> part.costForInvoice(plusVat)
+            plusVat -> withoutVat(offer.priceCents, part.vatRate)
+            else -> offer.priceCents
+        }
+        lines.add(InvoiceLineState(InvoiceLine(null, part.id, part.name, part.orderQuantity, price, vatRate = part.vatRate, supplierCode = offer?.code.orEmpty())))
     }
 
     fun remove(line: InvoiceLineState) {

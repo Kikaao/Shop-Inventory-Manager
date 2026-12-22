@@ -294,9 +294,9 @@ internal fun DeleteInvoiceDialog(buying: Boolean, onConfirm: () -> Unit, onDismi
     }
 }
 
-/** Asks for a day, to open its invoice or show its sales. */
+/** Asks for a day, to show only that one. */
 @Composable
-internal fun OtherDayDialog(onOpen: (LocalDate) -> Unit, onClose: () -> Unit, title: String = "Τιμολόγιο άλλης ημέρας") {
+internal fun OtherDayDialog(onOpen: (LocalDate) -> Unit, onClose: () -> Unit, title: String) {
     var date by remember { mutableStateOf(formatDate(LocalDate.now().minusDays(1))) }
     var error by remember { mutableStateOf(false) }
 

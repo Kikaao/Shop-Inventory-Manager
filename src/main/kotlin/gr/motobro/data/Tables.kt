@@ -20,6 +20,8 @@ object Parts : LongIdTable("parts") {
     val wholesalePriceCents = long("wholesale_price_cents").default(0) // Χονδρική τιμή
     val shelfLocation = varchar("shelf_location", 64).default("")
     val vatRate = integer("vat_rate").default(VAT_RATE)
+    // Chosen by the owner, null = the one from the newest invoice.
+    val supplierId = reference("supplier_id", Suppliers).nullable()
     // Feature 2: per-part threshold; null = no low-stock alert for this part.
     val lowStockThreshold = integer("low_stock_threshold").nullable()
     val isDeleted = bool("is_deleted").default(false)

@@ -51,6 +51,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import gr.motobro.data.CustomerRepository
 import gr.motobro.data.Db
+import gr.motobro.data.Part
 import gr.motobro.data.PartRepository
 import gr.motobro.data.SaleRepository
 import gr.motobro.data.SampleData
@@ -160,6 +161,15 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
     var darkMode by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf(Section.PARTS) }
     var showSettings by remember { mutableStateOf(false) }
+    // Waits for an answer when another supplier invoice is open and not saved.
+    var waitingOrder by remember { mutableStateOf<Pair<Long, List<Part>>?>(null) }
+
+    fun openOrder(supplierId: Long, parts: List<Part>) {
+        waitingOrder = null
+        partsVm.clearTicks()
+        suppliersVm.openNewInvoice(supplierId, parts)
+        section = Section.SUPPLIERS
+    }
 
     LaunchedEffect(Unit) {
         darkMode = settingsRepo.get(SettingsRepository.DARK_MODE) == "1"
@@ -185,10 +195,16 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
                     }
                     when (section) {
                         Section.PARTS -> PartsScreen(partsVm)
-                        Section.LOW_STOCK -> LowStockScreen(partsVm) { pw ->
-                            section = Section.PARTS
-                            partsVm.openEdit(pw)
-                        }
+                        Section.LOW_STOCK -> LowStockScreen(
+                            partsVm,
+                            onEditPart = { pw ->
+                                section = Section.PARTS
+                                partsVm.openEdit(pw)
+                            },
+                            onNewInvoice = { supplierId, parts ->
+                                if (suppliersVm.draft?.hasChanges == true) waitingOrder = supplierId to parts else openOrder(supplierId, parts)
+                            },
+                        )
                         Section.SUPPLIERS -> SuppliersScreen(suppliersVm)
                         Section.CUSTOMERS -> CustomersScreen(customersVm)
                         Section.SALES -> SalesScreen(salesVm)
@@ -222,6 +238,17 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
                     },
                     onClose = { showSettings = false },
                 )
+            }
+
+            waitingOrder?.let { (supplierId, parts) ->
+                MessagePopup(
+                    "Υπάρχει ανοιχτό τιμολόγιο",
+                    "Ένα τιμολόγιο (${suppliersVm.ledger?.supplier?.name.orEmpty()}) δεν έχει αποθηκευτεί. Αν ανοίξετε νέο, οι αλλαγές του θα χαθούν.",
+                    onClose = { waitingOrder = null },
+                ) {
+                    PlainButton("Νέο χωρίς αποθήκευση", { openOrder(supplierId, parts) }, danger = true)
+                    MainButton("Επιστροφή στο ανοιχτό", { waitingOrder = null; section = Section.SUPPLIERS })
+                }
             }
 
             failure?.let { e ->
