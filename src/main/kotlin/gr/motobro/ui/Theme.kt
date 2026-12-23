@@ -20,11 +20,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Colors that Material doesn't have a place for. */
-class ExtraColors(val sidebar: Color, val sidebarSelected: Color, val ok: Color, val group: Color)
+/** Colors that Material doesn't have a place for. strong = selected buttons and the card bars, so they dont look like plain text. */
+class ExtraColors(val sidebar: Color, val sidebarSelected: Color, val ok: Color, val group: Color, val strong: Color)
 
-private val lightExtra = ExtraColors(sidebar = Color(0xFF17191C), sidebarSelected = Color(0xFF2C3036), ok = Color(0xFF1D6B3A), group = Color(0xFFD6D0C2))
-private val darkExtra = ExtraColors(sidebar = Color(0xFF0A0B0C), sidebarSelected = Color(0xFF2C3036), ok = Color(0xFF86D3A3), group = Color(0xFF3D434B))
+private val lightExtra = ExtraColors(sidebar = Color(0xFF17191C), sidebarSelected = Color(0xFF2C3036), ok = Color(0xFF1D6B3A), group = Color(0xFFD6D0C2), strong = Color(0xFF17191C))
+private val darkExtra = ExtraColors(sidebar = Color(0xFF0A0B0C), sidebarSelected = Color(0xFF2C3036), ok = Color(0xFF86D3A3), group = Color(0xFF3D434B), strong = Color(0xFF00C09F))
 
 val LocalExtraColors = staticCompositionLocalOf { lightExtra }
 

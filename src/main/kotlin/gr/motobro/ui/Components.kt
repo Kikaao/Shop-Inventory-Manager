@@ -126,16 +126,17 @@ fun PlainButton(
     sidePadding: Dp = 12.dp,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strong = LocalExtraColors.current.strong
     OutlinedButton(
         onClick,
         modifier.height(if (small) 28.dp else 38.dp).semantics { this.selected = selected },
         enabled = enabled,
         shape = MaterialTheme.shapes.small,
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (selected) colors.onSurface else colors.surface,
+            containerColor = if (selected) strong else colors.surface,
             contentColor = if (selected) colors.surface else if (danger) colors.error else colors.onSurface,
         ),
-        border = BorderStroke(1.dp, if (selected) colors.onSurface else colors.outline),
+        border = BorderStroke(1.dp, if (selected) strong else colors.outline),
         contentPadding = PaddingValues(horizontal = sidePadding),
     ) {
         Text(

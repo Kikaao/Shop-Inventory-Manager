@@ -287,7 +287,7 @@ private fun DaysChart(days: List<Pair<LocalDate, Totals>>) {
     val max = shown.maxOf { it.second.moneyIn }.coerceAtLeast(1)
     val sameMonth = shown.map { YearMonth.from(it.first) }.distinct().size == 1
     val cashBar = MaterialTheme.colorScheme.primary
-    val cardBar = MaterialTheme.colorScheme.onSurface
+    val cardBar = LocalExtraColors.current.strong
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
