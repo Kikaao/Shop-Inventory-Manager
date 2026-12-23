@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -92,6 +93,8 @@ fun AnalysisScreen(vm: AnalysisViewModel) {
 
         val list = rememberLazyListState()
         ArrowScroll(list)
+        Shortcut(Key.DirectionRight) { AnalysisTab.entries.getOrNull(vm.tab.ordinal + 1)?.let { vm.tab = it } }
+        Shortcut(Key.DirectionLeft) { AnalysisTab.entries.getOrNull(vm.tab.ordinal - 1)?.let { vm.tab = it } }
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 20.dp),
@@ -137,8 +140,9 @@ fun AnalysisScreen(vm: AnalysisViewModel) {
 
             if (days.isNotEmpty() || supplierMoney.isNotEmpty()) {
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         AnalysisTab.entries.forEach { PlainButton(it.label, { vm.tab = it }, selected = it == vm.tab) }
+                        KeyHint("← →")
                     }
                 }
                 item {
@@ -236,7 +240,7 @@ private fun RowScope.TotalCard(label: String, cents: Long, details: String, onEx
             Text(formatCents(cents), style = MaterialTheme.typography.titleLarge, maxLines = 1)
             Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             onExplain?.let {
-                Text("Πώς βγαίνει;", Modifier.clickable(onClick = it), style = MaterialTheme.typography.bodySmall, textDecoration = TextDecoration.Underline)
+                Text("Πώς βγαίνει;", Modifier.focusRing().clickable(onClick = it), style = MaterialTheme.typography.bodySmall, textDecoration = TextDecoration.Underline)
             }
         }
     }

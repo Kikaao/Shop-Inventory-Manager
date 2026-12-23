@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -41,12 +42,16 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,14 +60,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -99,17 +117,43 @@ fun PageContent(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
+/** Inside a popup F9 presses the main button. */
+private val LocalMainKey = compositionLocalOf<FKey?> { null }
+
+/** The key that does the same, next to the text of a button. */
+@Composable
+fun KeyHint(key: String, modifier: Modifier = Modifier) {
+    Text(key, modifier, color = LocalContentColor.current.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1, softWrap = false)
+}
+
+/** Shows clearly where Tab is. */
+@Composable
+fun Modifier.focusRing(color: Color = MaterialTheme.colorScheme.primary): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return onFocusChanged { focused = it.isFocused }
+        .then(if (focused) Modifier.border(2.dp, color, MaterialTheme.shapes.small) else Modifier)
+}
+
 /** The one main action of a page or popup. large is for the one next to the page title. */
 @Composable
-fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, large: Boolean = false) {
+fun MainButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    large: Boolean = false,
+    shortcut: FKey? = LocalMainKey.current,
+) {
+    if (shortcut != null) Shortcut(shortcut.key, enabled = enabled, action = onClick)
     Button(
         onClick,
-        modifier.heightIn(min = if (large) 48.dp else 38.dp),
+        modifier.heightIn(min = if (large) 48.dp else 38.dp).focusRing(MaterialTheme.colorScheme.onSurface),
         enabled = enabled,
         shape = MaterialTheme.shapes.small,
         contentPadding = PaddingValues(horizontal = if (large) 20.dp else 16.dp),
     ) {
         Text(text, fontSize = if (large) 16.sp else 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        shortcut?.let { KeyHint(it.name, Modifier.padding(start = 8.dp)) }
     }
 }
 
@@ -124,12 +168,14 @@ fun PlainButton(
     selected: Boolean = false,
     small: Boolean = false,
     sidePadding: Dp = 12.dp,
+    shortcut: FKey? = null,
 ) {
+    if (shortcut != null) Shortcut(shortcut.key, enabled = enabled, action = onClick)
     val colors = MaterialTheme.colorScheme
     val strong = LocalExtraColors.current.strong
     OutlinedButton(
         onClick,
-        modifier.height(if (small) 28.dp else 38.dp).semantics { this.selected = selected },
+        modifier.height(if (small) 28.dp else 38.dp).semantics { this.selected = selected }.focusRing(),
         enabled = enabled,
         shape = MaterialTheme.shapes.small,
         colors = ButtonDefaults.outlinedButtonColors(
@@ -145,13 +191,14 @@ fun PlainButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        shortcut?.let { KeyHint(it.name, Modifier.padding(start = 6.dp)) }
     }
 }
 
 /** The small x at the end of a row. */
 @Composable
 fun RemoveButton(description: String, onClick: () -> Unit) {
-    IconButton(onClick, Modifier.size(28.dp)) {
+    IconButton(onClick, Modifier.size(28.dp).focusRing()) {
         Icon(Icons.Filled.Close, description, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -172,10 +219,36 @@ fun Field(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val focus = remember { MutableInteractionSource() }
+    val focusManager = LocalFocusManager.current
+    var state by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    var lastText by remember(value) { mutableStateOf(value) }
+    var focused by remember { mutableStateOf(false) }
+    val shown = if (state.text == value) state else state.copy(text = value)
+
     LabeledBox(label, modifier) {
         BasicTextField(
-            value, onChange,
-            Modifier.fillMaxWidth().semantics { contentDescription = name },
+            shown,
+            {
+                state = it
+                val changed = it.text != lastText
+                lastText = it.text
+                if (changed) onChange(it.text)
+            },
+            Modifier.fillMaxWidth().semantics { contentDescription = name }
+                .onFocusChanged {
+                    if (it.isFocused != focused) {
+                        focused = it.isFocused
+                        // Like everywhere in Windows: what is typed replaces the old text. A click puts the cursor where it was pressed.
+                        val all = focused && minLines == 1
+                        state = shown.copy(selection = TextRange(if (all) 0 else value.length, value.length))
+                    }
+                }
+                .onPreviewKeyEvent { event ->
+                    // In a big field Tab would be writen as text.
+                    val tab = minLines > 1 && event.key == Key.Tab && event.type == KeyEventType.KeyDown
+                    if (tab) focusManager.moveFocus(if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
+                    tab
+                },
             textStyle = fieldStyle(alignEnd, large),
             singleLine = minLines == 1,
             minLines = minLines,
@@ -283,6 +356,7 @@ fun SelectField(text: String, options: List<Pair<String, () -> Unit>>, modifier:
         Box {
             Row(
                 Modifier.fillMaxWidth().height(38.dp)
+                    .focusRing()
                     .clip(MaterialTheme.shapes.small)
                     .background(colors.surface)
                     .border(1.dp, colors.outline, MaterialTheme.shapes.small)
@@ -306,14 +380,16 @@ fun SelectField(text: String, options: List<Pair<String, () -> Unit>>, modifier:
 }
 
 @Composable
-fun CheckRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun CheckRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, shortcut: FKey? = null) {
+    if (shortcut != null) Shortcut(shortcut.key) { onChange(!checked) }
     Row(
-        modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onChange).padding(vertical = 4.dp),
+        modifier.focusRing().toggleable(checked, role = Role.Checkbox, onValueChange = onChange).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Checkbox(checked, onCheckedChange = null, colors = CheckboxDefaults.colors(uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant))
         Text(text)
+        shortcut?.let { KeyHint(it.name) }
     }
 }
 
@@ -404,12 +480,22 @@ fun TableRow(
     selected: Boolean = false,
     marked: Boolean = false, // the arrows are on it
     onClick: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null, // Ctrl+Delete, while the cursor is in one of its fields
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .rowBackground(selected, marked)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .markedRow(marked)
+            .then(
+                if (onRemove == null) Modifier
+                else Modifier.onPreviewKeyEvent { event ->
+                    val pressed = event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.Delete
+                    if (pressed) onRemove()
+                    pressed
+                },
+            )
+            .then(if (onClick != null) Modifier.focusRing().clickable(onClick = onClick) else Modifier)
             .heightIn(min = height)
             .padding(horizontal = 12.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -462,7 +548,7 @@ fun TickBox(state: ToggleableState?, name: String, onClick: () -> Unit) {
         return
     }
     Box(
-        area.triStateToggleable(state, role = Role.Checkbox, onClick = onClick).semantics { contentDescription = name },
+        area.focusRing().triStateToggleable(state, role = Role.Checkbox, onClick = onClick).semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         TriStateCheckbox(state, onClick = null, colors = CheckboxDefaults.colors(uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant))
@@ -522,30 +608,38 @@ fun Popup(
     onClose: () -> Unit,
     width: Dp = 460.dp,
     closeOnClickOutside: Boolean = false,
+    firstFocus: FocusRequester? = null, // where the cursor starts, or else on the first field
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(dismissOnClickOutside = closeOnClickOutside, usePlatformDefaultWidth = false)) {
-        Surface(
-            Modifier.width(width),
-            shape = MaterialTheme.shapes.small,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column {
-                Text(title, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.titleMedium)
-                HorizontalDivider()
-                Column(
-                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    content = content,
-                )
-                HorizontalDivider()
-                Row(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    content = actions,
-                )
+        val shortcuts = remember { Shortcuts() }
+        val contentFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { (firstFocus ?: contentFocus).requestFocus() }
+        CompositionLocalProvider(LocalShortcuts provides shortcuts, LocalMainKey provides FKey.F9) {
+            Surface(
+                // The focus starts here and not on a button, so an Enter by mistake doesn't delete anything.
+                Modifier.width(width).keepFocus(shortcuts::handle),
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column {
+                    Text(title, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.titleMedium)
+                    HorizontalDivider()
+                    Column(
+                        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).focusRequester(contentFocus).focusGroup()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        content = content,
+                    )
+                    HorizontalDivider()
+                    Row(
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        content = actions,
+                    )
+                }
             }
         }
     }

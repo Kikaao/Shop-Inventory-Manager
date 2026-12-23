@@ -25,6 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +81,9 @@ internal fun NewSalePage(
             it.part.id !in lines.map(SaleLineState::partId) && matchesPart(it, search)
         }.take(6)
     }
+
+    val searchFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { searchFocus.requestFocus() }
 
     fun addPart(part: Part) {
         lines.add(SaleLineState(draft, part, wholesale))
@@ -151,8 +157,9 @@ internal fun NewSalePage(
                 val mark = rememberResultMark(search)
                 Field(
                     search, { search = it },
-                    Modifier.fillMaxWidth().arrowResults(mark, searchResults.size) { addPart(searchResults[it].part) },
+                    Modifier.fillMaxWidth().searchKey(searchFocus).arrowResults(mark, searchResults.size) { addPart(searchResults[it].part) },
                     placeholder = "Γράψτε κωδικό, όνομα ή μοντέλο μηχανής", large = true,
+                    trailing = { KeyHint("F2") },
                 )
                 if (searchResults.isNotEmpty()) {
                     Panel(Modifier.fillMaxWidth()) {
@@ -166,7 +173,13 @@ internal fun NewSalePage(
                     if (lines.isEmpty()) EmptyText("Δεν έχει προστεθεί κανένα είδος ακόμη.")
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         lines.forEach { line ->
-                            key(line) { SaleLineRow(line, available[line.partId] ?: 0, draft.plusVat, onRemove = { lines.remove(line) }) }
+                            key(line) {
+                                SaleLineRow(
+                                    line, available[line.partId] ?: 0, draft.plusVat,
+                                    onDone = { searchFocus.requestFocus() },
+                                    onRemove = { lines.remove(line) },
+                                )
+                            }
                         }
                     }
                 }
@@ -192,13 +205,14 @@ internal fun NewSalePage(
                         maxLines = 1,
                     )
                     // Above the sums, so it stays in its place when they hide.
-                    CheckRow("Προσθήκη ΦΠΑ", draft.plusVat, draft::pickVat)
+                    CheckRow("Προσθήκη ΦΠΑ", draft.plusVat, draft::pickVat, shortcut = FKey.F6)
                     if (draft.plusVat) {
                         SumRow("Καθαρή αξία", draft.netCents)
                         SumRow("ΦΠΑ", draft.totalCents - draft.netCents)
                     }
                     HorizontalDivider()
-                    LabeledBox("Τρόπος πληρωμής") {
+                    Shortcut(Key.F5) { draft.paymentType = PaymentType.entries[(draft.paymentType.ordinal + 1) % PaymentType.entries.size] }
+                    LabeledBox("Τρόπος πληρωμής  F5") {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             PaymentChoice("Μετρητά", PaymentType.CASH, draft)
                             PaymentChoice("Κάρτα", PaymentType.CARD, draft)
@@ -220,7 +234,7 @@ internal fun NewSalePage(
                     Field(draft.notes, { draft.notes = it }, label = "Σημείωση (προαιρετικό)")
                 }
                 (localError ?: error)?.let { ErrorText(it) }
-                MainButton("Καταχώρηση πώλησης", ::register, Modifier.fillMaxWidth(), large = true)
+                MainButton("Καταχώρηση πώλησης", ::register, Modifier.fillMaxWidth(), large = true, shortcut = FKey.F9)
                 }
             }
         }
@@ -259,8 +273,14 @@ private fun RowScope.PaymentChoice(text: String, type: PaymentType, draft: SaleD
 }
 
 @Composable
-private fun SaleLineRow(line: SaleLineState, available: Int, plusVat: Boolean, onRemove: () -> Unit) {
-    TableRow(height = 52.dp, gap = 8.dp) {
+private fun SaleLineRow(line: SaleLineState, available: Int, plusVat: Boolean, onDone: () -> Unit, onRemove: () -> Unit) {
+    LaunchedEffect(line) {
+        if (line.justAdded) {
+            line.justAdded = false
+            line.qtyFocus.requestFocus()
+        }
+    }
+    TableRow(height = 52.dp, gap = 8.dp, onRemove = { onRemove(); onDone() }) {
         Cell(name) {
             Column {
                 Text(line.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -272,9 +292,15 @@ private fun SaleLineRow(line: SaleLineState, available: Int, plusVat: Boolean, o
             "$available",
             color = if ((line.qty.toIntOrNull() ?: 0) > available) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
-        Cell(quantity) { Field(line.qty, { line.qty = it }, name = "Ποσότητα", small = true, alignEnd = true) }
-        Cell(price) { Field(line.price, { line.price = it }, name = "Τιμή", small = true, alignEnd = true) }
-        if (plusVat) Cell(vat) { Field(line.vat, { line.vat = it }, name = "ΦΠΑ %", small = true, alignEnd = true) }
+        Cell(quantity) {
+            Field(
+                line.qty, { line.qty = it },
+                Modifier.focusRequester(line.qtyFocus).moveFocusOnEnter { line.priceFocus.requestFocus() },
+                name = "Ποσότητα", small = true, alignEnd = true,
+            )
+        }
+        Cell(price) { Field(line.price, { line.price = it }, Modifier.focusRequester(line.priceFocus).moveFocusOnEnter(onDone), name = "Τιμή", small = true, alignEnd = true) }
+        if (plusVat) Cell(vat) { Field(line.vat, { line.vat = it }, Modifier.moveFocusOnEnter(onDone), name = "ΦΠΑ %", small = true, alignEnd = true) }
         TextCell(lineTotal, formatCents(line.lineTotalCents), bold = true)
         Cell(remove) { RemoveButton("Αφαίρεση", onRemove) }
     }
@@ -293,9 +319,11 @@ private fun CustomerPicker(
     val q = normalizeForSearch(search.trim())
     val found = customers.filter { matchesQuery("${it.customer.name} ${it.customer.phone}", q) }
     val mark = rememberResultMark(search)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     Field(
         search, onSearch,
-        Modifier.arrowResults(mark, found.size.coerceAtMost(SHOWN_CUSTOMERS)) { onPick(found[it]) },
+        Modifier.focusRequester(focus).arrowResults(mark, found.size.coerceAtMost(SHOWN_CUSTOMERS)) { onPick(found[it]) },
         label = "Πελάτης", placeholder = "Όνομα ή τηλέφωνο",
     )
     Panel(Modifier.fillMaxWidth()) {

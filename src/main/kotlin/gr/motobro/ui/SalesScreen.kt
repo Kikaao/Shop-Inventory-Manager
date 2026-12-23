@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.dp
 import gr.motobro.data.PaymentType
 import gr.motobro.data.SaleItem
@@ -50,19 +51,26 @@ fun SalesScreen(vm: SalesViewModel) {
         return
     }
 
+    var cancellingId by remember { mutableStateOf<Long?>(null) }
     val shown = remember(vm.sales, vm.query, vm.period) {
         val q = normalizeForSearch(vm.query.trim())
         vm.sales.filter { it.sale.dateTime.toLocalDate() in vm.period && matchesSale(it, q) }
     }
 
     Column(Modifier.fillMaxSize()) {
-        PageBar("Πωλήσεις") { MainButton("+ Νέα πώληση", vm::openNewSale, large = true) }
+        PageBar("Πωλήσεις") { MainButton("+ Νέα πώληση", vm::openNewSale, large = true, shortcut = FKey.F3) }
 
         when {
             vm.loading -> Loading()
             vm.sales.isEmpty() -> EmptyText("Δεν υπάρχουν πωλήσεις ακόμη. Πατήστε «Νέα πώληση».")
             else -> PageContent {
-                Field(vm.query, { vm.query = it }, Modifier.fillMaxWidth(), placeholder = "Γράψτε πελάτη, είδος ή σημείωση", large = true)
+                Shortcut(Key.Escape, enabled = vm.query.isNotEmpty()) { vm.query = "" }
+                Field(
+                    vm.query, { vm.query = it },
+                    Modifier.fillMaxWidth().searchKey(),
+                    placeholder = "Γράψτε πελάτη, είδος ή σημείωση", large = true,
+                    trailing = { KeyHint("F2") },
+                )
                 PeriodPicker(vm.period, onSelect = { vm.period = it })
                 Text(
                     if (shown.isEmpty()) "Δεν βρέθηκαν πωλήσεις."
@@ -73,7 +81,11 @@ fun SalesScreen(vm: SalesViewModel) {
                 if (shown.isEmpty()) return@PageContent
                 Panel(Modifier.fillMaxWidth()) {
                     val list = rememberLazyListState()
-                    val marked = arrowRows(remember { RowMark() }, shown.map { it.sale.id }, list, onOpen = vm::toggleExpand)
+                    val marked = arrowRows(
+                        remember { RowMark() }, shown.map { it.sale.id }, list,
+                        onDelete = { cancellingId = it },
+                        onOpen = vm::toggleExpand,
+                    )
                     TableHeader(saleColumns)
                     LazyColumn(state = list) {
                         items(shown, key = { it.sale.id }) { sw ->
@@ -83,12 +95,23 @@ fun SalesScreen(vm: SalesViewModel) {
                                 marked = sw.sale.id == marked,
                                 onClick = { vm.toggleExpand(sw.sale.id) },
                                 onReturn = { item, pieces -> vm.returnItem(sw, item, pieces) },
-                                onDelete = { vm.deleteSale(sw.sale.id) },
+                                onDelete = { cancellingId = sw.sale.id },
                             )
                         }
                     }
                 }
             }
+        }
+    }
+
+    cancellingId?.let { id ->
+        MessagePopup(
+            "Ακύρωση πώλησης;",
+            "Τα είδη θα επιστρέψουν στο απόθεμα. Αν ήταν επί πιστώσει, θα αφαιρεθούν και από το τιμολόγιο του πελάτη.",
+            onClose = { cancellingId = null },
+        ) {
+            PlainButton("Πίσω", { cancellingId = null })
+            MainButton("Ακύρωση πώλησης", { vm.deleteSale(id); cancellingId = null })
         }
     }
 
@@ -112,7 +135,6 @@ private fun SaleRow(
     onDelete: () -> Unit,
 ) {
     val s = sw.sale
-    var confirmDelete by remember { mutableStateOf(false) }
     var returning by remember { mutableStateOf<SaleItem?>(null) }
     Column {
         TableRow(height = 42.dp, selected = expanded, marked = marked, onClick = onClick) {
@@ -152,7 +174,7 @@ private fun SaleRow(
                 if (s.notes.isNotBlank()) {
                     Text("Σημείωση: ${s.notes}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                PlainButton("Ακύρωση πώλησης (επιστροφή στο απόθεμα)", { confirmDelete = true }, danger = true, small = true)
+                PlainButton("Ακύρωση πώλησης (επιστροφή στο απόθεμα)", onDelete, danger = true, small = true)
             }
             HorizontalDivider()
         }
@@ -165,17 +187,6 @@ private fun SaleRow(
             onConfirm = { pieces -> returning = null; onReturn(item, pieces) },
             onDismiss = { returning = null },
         )
-    }
-
-    if (confirmDelete) {
-        MessagePopup(
-            "Ακύρωση πώλησης;",
-            "Τα είδη θα επιστρέψουν στο απόθεμα. Αν ήταν επί πιστώσει, θα αφαιρεθούν και από το τιμολόγιο του πελάτη.",
-            onClose = { confirmDelete = false },
-        ) {
-            PlainButton("Πίσω", { confirmDelete = false })
-            MainButton("Ακύρωση πώλησης", { onDelete(); confirmDelete = false })
-        }
     }
 }
 

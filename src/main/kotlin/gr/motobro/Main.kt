@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SaveAlt
@@ -42,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -65,6 +67,7 @@ import gr.motobro.ui.BackupScreen
 import gr.motobro.ui.BackupViewModel
 import gr.motobro.ui.CustomersScreen
 import gr.motobro.ui.CustomersViewModel
+import gr.motobro.ui.KeysDialog
 import gr.motobro.ui.LocalExtraColors
 import gr.motobro.ui.LowStockScreen
 import gr.motobro.ui.MainButton
@@ -75,9 +78,11 @@ import gr.motobro.ui.PlainButton
 import gr.motobro.ui.SalesScreen
 import gr.motobro.ui.SalesViewModel
 import gr.motobro.ui.SettingsDialog
+import gr.motobro.ui.Shortcut
 import gr.motobro.ui.StartErrorScreen
 import gr.motobro.ui.SuppliersScreen
 import gr.motobro.ui.SuppliersViewModel
+import gr.motobro.ui.focusRing
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -162,6 +167,7 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
     var darkMode by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf(Section.PARTS) }
     var showSettings by remember { mutableStateOf(false) }
+    var showKeys by remember { mutableStateOf(false) }
     // Waits for an answer when another supplier invoice is open and not saved.
     var waitingOrder by remember { mutableStateOf<Pair<Long, List<Part>>?>(null) }
 
@@ -185,8 +191,14 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
     AppTheme(darkMode) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             KeyboardArea(onPage = { step -> Section.entries.getOrNull(section.ordinal + step)?.let { section = it } }) {
+                Shortcut(Key.F1) { showKeys = true }
+                Shortcut(Key.F3) {
+                    // An open sale isn't lost, it just comes back.
+                    if (salesVm.draft == null) salesVm.openNewSale()
+                    section = Section.SALES
+                }
                 Row(Modifier.fillMaxSize()) {
-                    Sidebar(section, partsVm.lowStockParts.size, onSelect = { section = it }, onSettings = { showSettings = true })
+                    Sidebar(section, partsVm.lowStockParts.size, onSelect = { section = it }, onKeys = { showKeys = true }, onSettings = { showSettings = true })
                     Column(Modifier.weight(1f)) {
                         if (backupVm.autoBackupFailed) {
                             Text(
@@ -217,6 +229,7 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
                 }
             }
 
+            if (showKeys) KeysDialog(onClose = { showKeys = false })
             if (showSettings) {
                 SettingsDialog(
                     darkMode = darkMode,
@@ -285,7 +298,7 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
 }
 
 @Composable
-private fun Sidebar(section: Section, lowStockCount: Int, onSelect: (Section) -> Unit, onSettings: () -> Unit) {
+private fun Sidebar(section: Section, lowStockCount: Int, onSelect: (Section) -> Unit, onKeys: () -> Unit, onSettings: () -> Unit) {
     Column(
         Modifier.width(220.dp).fillMaxHeight().background(LocalExtraColors.current.sidebar).padding(horizontal = 12.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -305,6 +318,7 @@ private fun Sidebar(section: Section, lowStockCount: Int, onSelect: (Section) ->
             }
         }
         Spacer(Modifier.weight(1f))
+        SidebarItem("Πλήκτρα  (F1)", Icons.Outlined.Keyboard, selected = false, onClick = onKeys)
         SidebarItem("Ρυθμίσεις", Icons.Outlined.Settings, selected = false, onClick = onSettings)
     }
 }
@@ -345,6 +359,7 @@ private fun SidebarItem(label: String, icon: ImageVector, selected: Boolean, onC
             .clip(MaterialTheme.shapes.small)
             .background(if (selected) LocalExtraColors.current.sidebarSelected else Color.Transparent)
             .border(2.dp, if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.small)
+            .focusRing(Color.White)
             .selectable(selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

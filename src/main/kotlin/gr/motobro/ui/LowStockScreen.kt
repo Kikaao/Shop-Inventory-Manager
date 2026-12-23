@@ -74,7 +74,13 @@ fun LowStockScreen(vm: PartsViewModel, onEditPart: (PartWithFitments) -> Unit, o
                 val readyRows = suppliers.flatMap { supplier -> bySupplier.getValue(supplier).map { it.part.id } }
                 val allRows = (if (toPick.isEmpty()) emptyList() else listOf("pick") + toPick.map { it.part.id }) +
                     suppliers.flatMap { supplier -> listOf("supplier-${supplier?.id}") + bySupplier.getValue(supplier).map { it.part.id } }
-                val marked = arrowRows(remember { RowMark() }, readyRows, list, allRows) { id ->
+                val marked = arrowRows(
+                    remember { RowMark() }, readyRows, list, allRows,
+                    onTick = { id ->
+                        val supplier = vm.offerFor(ready.first { it.part.id == id }.part)?.supplier
+                        if (supplier != null) vm.tick(supplier.id, listOf(id), on = id !in tickedIds)
+                    },
+                ) { id ->
                     onEditPart(ready.first { it.part.id == id })
                 }
                 TableHeader(columns)
@@ -127,7 +133,7 @@ fun LowStockScreen(vm: PartsViewModel, onEditPart: (PartWithFitments) -> Unit, o
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                MainButton("Νέο τιμολόγιο", { supplier?.let { onNewInvoice(it.id, ticked) } }, enabled = ticked.isNotEmpty(), large = true)
+                MainButton("Νέο τιμολόγιο", { supplier?.let { onNewInvoice(it.id, ticked) } }, enabled = ticked.isNotEmpty(), large = true, shortcut = FKey.F4)
             }
         }
     }
@@ -173,7 +179,7 @@ private fun LowStockRow(
                 onChange?.let {
                     Text(
                         "Άλλος προμηθευτής",
-                        Modifier.clickable(onClick = it),
+                        Modifier.focusRing().clickable(onClick = it),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textDecoration = TextDecoration.Underline,

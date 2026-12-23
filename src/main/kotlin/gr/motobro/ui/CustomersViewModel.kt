@@ -78,7 +78,11 @@ class CustomersViewModel(
     fun selectCustomer(id: Long) {
         selectedCustomerId = id
         draftError = null
-        scope.launch { ledger = repo.getLedger(id) }
+        scope.launch {
+            val found = repo.getLedger(id)
+            // The arrows can already be on another name.
+            if (selectedCustomerId == id) ledger = found
+        }
     }
 
     fun openNewCustomer() { customerDialog = CustomerDialogState(editing = null) }

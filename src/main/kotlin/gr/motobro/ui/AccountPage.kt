@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,9 +49,13 @@ fun AccountPage(
     onSearch: (String) -> Unit,
     searchHint: String,
     onNew: () -> Unit,
+    keys: AccountKeys,
     list: @Composable ColumnScope.() -> Unit,
     account: @Composable () -> Unit,
 ) {
+    // From the history Esc goes back to the names first.
+    Shortcut(Key.Escape, enabled = !keys.inHistory && search.isNotEmpty()) { onSearch("") }
+
     Column(Modifier.fillMaxSize()) {
         PageBar(title)
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 20.dp)) {
@@ -59,8 +64,13 @@ fun AccountPage(
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Panel(Modifier.width(listWidth).fillMaxHeight()) {
                     Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Field(search, onSearch, Modifier.weight(1f), placeholder = searchHint)
-                        PlainButton("Νέος", onNew)
+                        Field(
+                            search, onSearch,
+                            Modifier.weight(1f).searchKey { keys.inHistory = false },
+                            placeholder = searchHint,
+                            trailing = { KeyHint("F2") },
+                        )
+                        PlainButton("Νέος", onNew, shortcut = FKey.F7)
                     }
                     HorizontalDivider()
                     TableHeader(accountColumns)
@@ -148,10 +158,10 @@ fun AccountView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                MainButton("Νέο τιμολόγιο", onNewInvoice)
-                PlainButton("Πληρωμή", onPayment)
+                MainButton("Νέο τιμολόγιο", onNewInvoice, shortcut = FKey.F4)
+                PlainButton("Πληρωμή", onPayment, shortcut = FKey.F5)
             }
-            PlainButton("Επεξεργασία στοιχείων", onEdit)
+            PlainButton("Επεξεργασία στοιχείων", onEdit, shortcut = FKey.F6)
         }
         error?.let { ErrorText(it) }
         summary?.invoke()

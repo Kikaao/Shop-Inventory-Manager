@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.dp
 import gr.motobro.data.DuplicateSkuException
 import gr.motobro.data.InvoiceLine
@@ -127,7 +128,7 @@ fun InvoiceEditor(
         PageBar(ownerName, if (draft.id == null) "Νέο τιμολόγιο" else "Τιμολόγιο") {
             PlainButton("Πίσω", ::goBack)
             if (draft.id != null) PlainButton("Διαγραφή", { confirmDelete = true }, danger = true)
-            MainButton("Αποθήκευση", ::save, large = true)
+            MainButton("Αποθήκευση", ::save, large = true, shortcut = FKey.F9)
         }
         PageContent {
             error?.let { ErrorText(it) }
@@ -144,11 +145,12 @@ fun InvoiceEditor(
 
             Field(
                 search, { search = it },
-                Modifier.fillMaxWidth().focusRequester(searchFocus).arrowResults(mark, rowCount) { index ->
+                Modifier.fillMaxWidth().searchKey(searchFocus).arrowResults(mark, rowCount) { index ->
                     val picked = results.getOrNull(index)
                     if (expense) addExpense(expenseNames[index]) else if (picked != null) add(picked.part) else openNewPart()
                 },
                 placeholder = if (expense) "Προσθήκη εξόδου: π.χ. ρεύμα, δημοτικά τέλη, ενοίκιο" else "Προσθήκη είδους: κωδικός, όνομα ή μοντέλο", large = true,
+                trailing = { KeyHint("F2") },
             )
             if (expense && search.isNotBlank()) {
                 Panel(Modifier.fillMaxWidth()) {
@@ -194,7 +196,7 @@ fun InvoiceEditor(
                 ) {
                     CheckRow("Προσθήκη ΦΠΑ", draft.vatRate > 0, { on ->
                         draft.setVat(on) { partId -> parts.firstOrNull { it.part.id == partId }?.part?.vatRate ?: VAT_RATE }
-                    })
+                    }, shortcut = FKey.F6)
                     Spacer(Modifier.weight(1f))
                     if (draft.vatRate > 0) {
                         Text("Καθαρή αξία ${formatCents(draft.netCents)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -262,6 +264,23 @@ fun InvoiceEditor(
 /** Paid, not paid or a part of it, so the payment doesn't need a second step. */
 @Composable
 private fun PaidRow(draft: InvoiceDraft, buying: Boolean) {
+    val paidFocus = remember { FocusRequester() }
+    // Not before F5 is pressed, or opening a partly paid invoice would move the cursor there.
+    var goToAmount by remember { mutableStateOf(false) }
+    val asksHow = !buying && draft.pickedPaid != null && draft.pickedPaid != PaidChoice.UNPAID
+    Shortcut(Key.F5) {
+        draft.pickedPaid = when (draft.paidChoice) {
+            PaidChoice.UNPAID -> PaidChoice.PAID
+            PaidChoice.PAID -> PaidChoice.PARTIAL
+            PaidChoice.PARTIAL -> PaidChoice.UNPAID
+        }
+        goToAmount = draft.pickedPaid == PaidChoice.PARTIAL
+    }
+    Shortcut(Key.F5, shift = true, enabled = asksHow) { draft.byCard = !draft.byCard }
+    LaunchedEffect(goToAmount) {
+        if (goToAmount) paidFocus.requestFocus()
+        goToAmount = false
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -271,13 +290,15 @@ private fun PaidRow(draft: InvoiceDraft, buying: Boolean) {
         PlainButton("Πληρωμένο", { draft.pickedPaid = PaidChoice.PAID }, selected = draft.paidChoice == PaidChoice.PAID)
         PlainButton("Μέρος", { draft.pickedPaid = PaidChoice.PARTIAL }, selected = draft.paidChoice == PaidChoice.PARTIAL)
         if (draft.paidChoice == PaidChoice.PARTIAL) {
-            Field(draft.paidText, draft::typePaid, Modifier.width(110.dp), placeholder = "Ποσό €", name = "Ποσό που πληρώθηκε", alignEnd = true)
+            Field(draft.paidText, draft::typePaid, Modifier.width(110.dp).focusRequester(paidFocus), placeholder = "Ποσό €", name = "Ποσό που πληρώθηκε", alignEnd = true)
         }
+        KeyHint("F5")
         // Only for money that comes in now, the older payments already know how they were made.
-        if (!buying && draft.pickedPaid != null && draft.pickedPaid != PaidChoice.UNPAID) {
+        if (asksHow) {
             Spacer(Modifier.width(10.dp))
             PlainButton("Μετρητά", { draft.byCard = false }, selected = !draft.byCard)
             PlainButton("Κάρτα", { draft.byCard = true }, selected = draft.byCard)
+            KeyHint("Shift+F5")
         }
         Spacer(Modifier.weight(1f))
         if (draft.paidChoice == PaidChoice.PARTIAL) Text("Μένουν ${formatCents(draft.leftCents)}", color = MaterialTheme.colorScheme.tertiary)
@@ -312,7 +333,7 @@ private fun InvoiceLineRow(
             if (quantity in columns) line.qtyFocus.requestFocus() else line.priceFocus.requestFocus()
         }
     }
-    TableRow(height = 38.dp) {
+    TableRow(height = 38.dp, onRemove = { onRemove(); onDone() }) {
         TextCell(number, "${index + 1}", quiet = true)
         TextCell(name, line.name)
         if (supplierCode in columns) {

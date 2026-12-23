@@ -10,6 +10,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -22,10 +23,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.flow.first
 
@@ -33,9 +37,89 @@ import kotlinx.coroutines.flow.first
 private class PageKeys {
     var onKey: ((Key) -> Boolean)? = null
     var enterTaken = false
+    var markedRow: FocusRequester? = null
 }
 
 private val LocalPageKeys = staticCompositionLocalOf<PageKeys> { error("Not inside KeyboardArea") }
+
+/** The keys that press a button, which also shows their name. */
+enum class FKey(val key: Key) {
+    F1(Key.F1), F2(Key.F2), F3(Key.F3), F4(Key.F4), F5(Key.F5), F6(Key.F6), F7(Key.F7), F8(Key.F8), F9(Key.F9),
+}
+
+/** The keys of the page. Every popup has its own, so they don't reach the page under it. */
+class Shortcuts {
+    private class Entry(val key: Key, val shift: Boolean, val ctrl: Boolean, val action: () -> Unit)
+
+    private val entries = mutableListOf<Entry>()
+
+    /** Returns what removes it again. */
+    fun add(key: Key, shift: Boolean, ctrl: Boolean, action: () -> Unit): () -> Unit {
+        val entry = Entry(key, shift, ctrl, action)
+        entries.add(entry)
+        return { entries.remove(entry) }
+    }
+
+    fun handle(event: KeyEvent): Boolean {
+        if (event.type == KeyEventType.KeyUp && event.key == heldKey) heldKey = null
+        // Alt+F4 belongs to Windows.
+        if (event.type != KeyEventType.KeyDown || event.isAltPressed) return false
+        // The newest first, a page can change what a key does everywhere else.
+        val entry = entries.lastOrNull { it.key == event.key && it.shift == event.isShiftPressed && it.ctrl == event.isCtrlPressed } ?: return false
+        val now = System.currentTimeMillis()
+        val repeated = heldKey == event.key && now - heldAt < LONGEST_REPEAT
+        heldKey = event.key
+        heldAt = now
+        if (!repeated) entry.action()
+        return true
+    }
+
+    private companion object {
+        // Shared with the popups, or a key that stays down would also answer the question it opened.
+        var heldKey: Key? = null
+        var heldAt = 0L
+        const val LONGEST_REPEAT = 1100L
+    }
+}
+
+val LocalShortcuts = staticCompositionLocalOf<Shortcuts?> { null }
+
+@Composable
+fun Shortcut(key: Key, shift: Boolean = false, ctrl: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+    val shortcuts = LocalShortcuts.current
+    // Not rememberUpdatedState: two ::save look equal to it, so it would keep the one from before the last change.
+    val latest = remember { mutableStateOf(action, neverEqualPolicy()) }
+    latest.value = action
+    DisposableEffect(shortcuts, key, enabled) {
+        val remove = if (enabled) shortcuts?.add(key, shift, ctrl) { latest.value() } else null
+        onDispose { remove?.invoke() }
+    }
+}
+
+/** For the search of a page: F2 goes there with the old text selected, so typing replaces it. */
+@Composable
+fun Modifier.searchKey(focus: FocusRequester = remember { FocusRequester() }, onSearch: () -> Unit = {}): Modifier {
+    val focusManager = LocalFocusManager.current
+    Shortcut(Key.F2) {
+        onSearch()
+        focusManager.clearFocus()
+        focus.requestFocus()
+    }
+    return focusRequester(focus)
+}
+
+/** Keeps the focus when nothing inside has it, as without it no key arrives. */
+@Composable
+fun Modifier.keepFocus(onKey: (KeyEvent) -> Boolean): Modifier {
+    val focus = remember { FocusRequester() }
+    var hasFocus by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(hasFocus, windowFocused) { if (!hasFocus && windowFocused) focus.requestFocus() }
+    return focusRequester(focus)
+        .onFocusChanged { hasFocus = it.hasFocus }
+        .onPreviewKeyEvent(onKey)
+        .focusable()
+}
 
 /**
  * Everything except the popups, they have their own keys. It keeps the focus when nothing else has it,
@@ -44,12 +128,10 @@ private val LocalPageKeys = staticCompositionLocalOf<PageKeys> { error("Not insi
 @Composable
 fun KeyboardArea(onPage: (Int) -> Unit, content: @Composable () -> Unit) {
     val keys = remember { PageKeys() }
-    val focus = remember { FocusRequester() }
-    var hasFocus by remember { mutableStateOf(false) }
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(hasFocus, windowFocused) { if (!hasFocus && windowFocused) focus.requestFocus() }
+    val shortcuts = remember { Shortcuts() }
 
     fun handle(event: KeyEvent): Boolean {
+        if (shortcuts.handle(event)) return true
         val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
         if (event.type == KeyEventType.KeyUp && enter && keys.enterTaken) {
             // A button that has the focus would be pressed when the key goes up.
@@ -70,14 +152,8 @@ fun KeyboardArea(onPage: (Int) -> Unit, content: @Composable () -> Unit) {
         return taken
     }
 
-    CompositionLocalProvider(LocalPageKeys provides keys) {
-        Box(
-            Modifier.fillMaxSize()
-                .focusRequester(focus)
-                .onFocusChanged { hasFocus = it.hasFocus }
-                .onPreviewKeyEvent(::handle)
-                .focusable(),
-        ) { content() }
+    CompositionLocalProvider(LocalPageKeys provides keys, LocalShortcuts provides shortcuts) {
+        Box(Modifier.fillMaxSize().keepFocus(::handle)) { content() }
     }
 }
 
@@ -95,6 +171,27 @@ private fun PageKeyHandler(active: Boolean, onKey: (Key) -> Boolean) {
 /** The row the arrows are on. */
 class RowMark {
     var id by mutableStateOf<Any?>(null)
+        private set
+    /** Tab went to the buttons. The row is remembered, so the arrows go on from there. */
+    var left by mutableStateOf(false)
+
+    fun moveTo(id: Any?) {
+        this.id = id
+        left = false
+    }
+}
+
+/** Tab continues from the marked row to its own buttons. */
+@Composable
+fun Modifier.markedRow(marked: Boolean): Modifier {
+    if (!marked) return this
+    val keys = LocalPageKeys.current
+    val focus = remember { FocusRequester() }
+    DisposableEffect(keys, focus) {
+        keys.markedRow = focus
+        onDispose { if (keys.markedRow === focus) keys.markedRow = null }
+    }
+    return focusRequester(focus)
 }
 
 /**
@@ -110,19 +207,31 @@ fun <T : Any> arrowRows(
     active: Boolean = true,
     startAtFirst: Boolean = false,
     onBack: (() -> Unit)? = null,
+    onMove: (T) -> Unit = {},
+    onDelete: ((T) -> Unit)? = null,
+    onTick: ((T) -> Unit)? = null,
     onOpen: (T) -> Unit,
 ): T? {
-    val marked = rows.firstOrNull { it == mark.id } ?: if (startAtFirst) rows.firstOrNull() else null
+    val pageKeys = LocalPageKeys.current
+    val current = rows.firstOrNull { it == mark.id } ?: if (startAtFirst) rows.firstOrNull() else null
+    val marked = current.takeIf { !mark.left }
+
+    fun moveTo(row: T) {
+        mark.moveTo(row)
+        onMove(row)
+    }
+
+    LaunchedEffect(active) { if (active) mark.left = false }
 
     PageKeyHandler(active) { key ->
-        val index = rows.indexOf(marked)
+        val index = rows.indexOf(current)
         when (key) {
             Key.DirectionDown -> {
-                if (rows.isNotEmpty()) mark.id = rows[(index + 1).coerceAtMost(rows.lastIndex)]
+                if (rows.isNotEmpty()) moveTo(rows[(index + 1).coerceAtMost(rows.lastIndex)])
                 true
             }
             Key.DirectionUp -> {
-                if (index > 0) mark.id = rows[index - 1]
+                if (index > 0) moveTo(rows[index - 1])
                 true
             }
             Key.Enter -> {
@@ -131,8 +240,18 @@ fun <T : Any> arrowRows(
             }
             // The user goes to the buttons, so Enter is for them.
             Key.Tab -> {
-                mark.id = null
+                if (marked != null) pageKeys.markedRow?.requestFocus()
+                mark.left = true
                 false
+            }
+            // Only asks. A row without a mark leaves the key to the text that is typed.
+            Key.Delete -> {
+                if (marked != null) onDelete?.invoke(marked)
+                marked != null && onDelete != null
+            }
+            Key.Spacebar -> {
+                if (marked != null) onTick?.invoke(marked)
+                marked != null && onTick != null
             }
             Key.Escape -> {
                 onBack?.invoke()

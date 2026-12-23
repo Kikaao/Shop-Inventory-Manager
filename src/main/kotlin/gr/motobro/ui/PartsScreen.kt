@@ -77,9 +77,15 @@ fun PartsScreen(vm: PartsViewModel) {
             "Ανταλλακτικά",
             (if (found == 1) "1 είδος" else "$found είδη") +
                 (if (low == 1) " · 1 χρειάζεται παραγγελία" else " · $low χρειάζονται παραγγελία"),
-        ) { MainButton("+ Νέο ανταλλακτικό", vm::openNew, large = true) }
+        ) { MainButton("+ Νέο ανταλλακτικό", vm::openNew, large = true, shortcut = FKey.F4) }
         PageContent {
-            Field(vm.query, { vm.query = it }, Modifier.fillMaxWidth(), placeholder = "Γράψτε κωδικό, όνομα ή μοντέλο μηχανής", large = true)
+            Shortcut(Key.Escape, enabled = vm.query.isNotEmpty()) { vm.query = "" }
+            Field(
+                vm.query, { vm.query = it },
+                Modifier.fillMaxWidth().searchKey(),
+                placeholder = "Γράψτε κωδικό, όνομα ή μοντέλο μηχανής", large = true,
+                trailing = { KeyHint("F2") },
+            )
             if (vm.categories.isNotEmpty()) CategoryChips(vm)
 
             when {

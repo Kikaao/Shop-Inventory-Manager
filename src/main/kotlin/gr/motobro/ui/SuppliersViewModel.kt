@@ -80,7 +80,11 @@ class SuppliersViewModel(
     fun selectSupplier(id: Long) {
         selectedSupplierId = id
         draftError = null
-        scope.launch { ledger = repo.getLedger(id) }
+        scope.launch {
+            val found = repo.getLedger(id)
+            // The arrows can already be on another name.
+            if (selectedSupplierId == id) ledger = found
+        }
     }
 
     fun openNewSupplier() { supplierDialog = SupplierDialogState(editing = null) }

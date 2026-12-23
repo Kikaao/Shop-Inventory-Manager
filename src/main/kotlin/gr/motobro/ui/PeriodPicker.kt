@@ -9,7 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.YearMonth
@@ -63,8 +65,17 @@ fun PeriodPicker(selected: Period, onSelect: (Period) -> Unit, short: Boolean = 
     var pickingDay by remember { mutableStateOf(false) }
     var pickingRange by remember { mutableStateOf(false) }
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        (if (short) accountPeriods else allPeriods).forEach { period ->
+    val periods = if (short) accountPeriods else allPeriods
+    val position = periods.indexOf(selected)
+    Shortcut(Key.F8) { onSelect(periods[(position + 1) % periods.size]) }
+    Shortcut(Key.F8, shift = true) { onSelect(periods[if (position <= 0) periods.lastIndex else position - 1]) }
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        periods.forEach { period ->
             val label = if (period is Period.LastDays) "${period.days} ημ." else (period as Period.Preset).label
             PlainButton(label, { onSelect(period) }, selected = selected == period, small = true)
         }
@@ -82,6 +93,7 @@ fun PeriodPicker(selected: Period, onSelect: (Period) -> Unit, short: Boolean = 
             selected = selected is Period.Range,
             small = true,
         )
+        KeyHint("F8")
     }
 
     if (pickingDay) {

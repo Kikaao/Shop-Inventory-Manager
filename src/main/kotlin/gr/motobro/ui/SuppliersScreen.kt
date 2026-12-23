@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import gr.motobro.data.InvoiceStatus
 import gr.motobro.data.Supplier
@@ -60,14 +62,25 @@ fun SuppliersScreen(vm: SuppliersViewModel) {
     val marked = arrowRows(
         vm.keys.name, vm.filteredSuppliers.map { it.supplier.id }, names,
         active = !vm.keys.inHistory,
+        // Opened at once, so F4 and F5 are always for the marked name.
+        onMove = vm::selectSupplier,
         onOpen = { vm.selectSupplier(it); vm.keys.inHistory = true },
     )
     AccountPage(
         title = "Προμηθευτές",
         search = vm.query,
-        onSearch = { vm.query = it },
+        onSearch = { text ->
+            vm.query = text
+            // The first result opens at once, or F4 would still be for the old name.
+            vm.filteredSuppliers.firstOrNull()?.takeIf { text.isNotBlank() }?.supplier?.id?.let {
+                vm.keys.name.moveTo(it)
+                vm.keys.inHistory = false
+                vm.selectSupplier(it)
+            }
+        },
         searchHint = "Αναζήτηση προμηθευτή",
         onNew = vm::openNewSupplier,
+        keys = vm.keys,
         list = {
             when {
                 vm.loading -> Loading()
@@ -86,7 +99,7 @@ fun SuppliersScreen(vm: SuppliersViewModel) {
                             marked = it.supplier.id == marked,
                             onClick = {
                                 vm.selectSupplier(it.supplier.id)
-                                vm.keys.name.id = it.supplier.id
+                                vm.keys.name.moveTo(it.supplier.id)
                                 vm.keys.inHistory = false
                             },
                         )
@@ -139,13 +152,15 @@ private fun SupplierLedgerView(ledger: gr.motobro.data.SupplierLedger, vm: Suppl
         }
         .sortedByDescending { it.date }
 
+    // The old name stays for a moment when another one is opened.
+    val isOpen = ledger.supplier.id == vm.selectedSupplierId
     val list = rememberLazyListState()
     val marked = arrowRows(
         vm.keys.entry, entries.map { it.key }, list,
-        // The old history stays for a moment when another name is opened.
-        active = vm.keys.inHistory && ledger.supplier.id == vm.selectedSupplierId,
+        active = vm.keys.inHistory && isOpen,
         startAtFirst = true,
         onBack = { vm.keys.inHistory = false },
+        onDelete = { key -> entryToDelete = entries.first { it.key == key } },
         onOpen = { key -> (entries.first { it.key == key } as? LedgerEntry.InvoiceEntry)?.let { vm.open(it.item) } },
     )
 
@@ -155,8 +170,8 @@ private fun SupplierLedgerView(ledger: gr.motobro.data.SupplierLedger, vm: Suppl
         owedCents = ledger.owedCents,
         prepaidLabel = "Προπληρωμένο υπόλοιπο",
         error = vm.draftError,
-        onNewInvoice = { vm.openNewInvoice() },
-        onPayment = vm::openNewPayment,
+        onNewInvoice = { if (isOpen) vm.openNewInvoice() },
+        onPayment = { if (isOpen) vm.openNewPayment() },
         onEdit = { vm.openEditSupplier(SupplierWithBalance(ledger.supplier, ledger.owedCents)) },
         filter = vm.historyFilter,
         onFilter = { vm.historyFilter = it },
@@ -314,6 +329,7 @@ private fun PaymentDialog(
 ) {
     var date by remember { mutableStateOf(formatDate(LocalDate.now())) }
     var amount by remember { mutableStateOf("") }
+    val amountFocus = remember { FocusRequester() }
     var notes by remember { mutableStateOf("") }
     var selectedInvoice by remember { mutableStateOf<SupplierInvoiceWithStatus?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -344,6 +360,7 @@ private fun PaymentDialog(
         "Νέα πληρωμή  ·  $ownerName",
         onClose,
         width = 500.dp,
+        firstFocus = amountFocus,
         actions = {
             PlainButton("Άκυρο", onClose)
             MainButton("Αποθήκευση", ::check)
@@ -364,7 +381,7 @@ private fun PaymentDialog(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Field(date, { date = it }, Modifier.weight(1f), label = "Ημερομηνία (ηη/μμ/χχχχ)")
-            Field(amount, { amount = it }, Modifier.weight(1f), label = "Ποσό €")
+            Field(amount, { amount = it }, Modifier.weight(1f).focusRequester(amountFocus), label = "Ποσό €")
         }
         Field(notes, { notes = it }, label = "Σημειώσεις (προαιρετικό)", minLines = 2)
         error?.let { ErrorText(it) }

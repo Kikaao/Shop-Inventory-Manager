@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
 import gr.motobro.data.Part
 import gr.motobro.data.PaymentType
 import gr.motobro.data.vatOf
@@ -28,6 +29,9 @@ class SaleLineState(private val draft: SaleDraft, part: Part, wholesale: Boolean
     private var suggested = suggestion(wholesale)
     var price by mutableStateOf(suggested.text)
     var vat by mutableStateOf(partRate.toString())
+    var justAdded = true
+    val qtyFocus = FocusRequester()
+    val priceFocus = FocusRequester()
 
     /** 0 when the sale is without VAT, null when what is typed isn't a rate. */
     val vatRate: Int? get() = if (draft.plusVat) parseVatRate(vat) else 0
