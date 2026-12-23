@@ -22,6 +22,13 @@ data class Part(
     /** What we really paid. The saved price is the one written on the supplier's invoice. */
     val fullCostCents: Long get() = costPriceCents + vatOf(costPriceCents, costVatRate)
 
+    /** What some pieces cost us without VAT, like in the profit. Null when nobody has written a buying price. */
+    fun netCost(pieces: Int): Long? {
+        if (costPriceCents == 0L) return null
+        val cost = costPriceCents * pieces
+        return withoutVat(cost + vatOf(cost, costVatRate), if (costVatRate > 0) costVatRate else vatRate)
+    }
+
     /** The buying price the way an invoice needs it, plusVat = the invoice adds the VAT at the end. */
     fun costForInvoice(plusVat: Boolean): Long = when {
         !plusVat -> fullCostCents

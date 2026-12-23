@@ -115,10 +115,7 @@ internal fun NewSalePage(
     }
 
     fun checkDoubts() {
-        doubts = listOfNotNull(
-            dateWarning(parseDate(draft.date)!!),
-            if (draft.lossCents > 0) "Με αυτή την έκπτωση πουλάτε κάτω από το κόστος. Η ζημιά είναι ${formatCents(draft.lossCents)}." else null,
-        )
+        doubts = listOfNotNull(dateWarning(parseDate(draft.date)!!)) + draft.costWarnings()
         if (doubts.isEmpty()) submit()
     }
 

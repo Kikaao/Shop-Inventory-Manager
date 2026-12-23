@@ -1,5 +1,6 @@
 package gr.motobro.ui
 
+import gr.motobro.data.Part
 import gr.motobro.data.PartWithFitments
 import gr.motobro.data.codeKeys
 import gr.motobro.data.foldLetters
@@ -133,3 +134,11 @@ private val dateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("
 
 /** LocalDateTime -> "06/07/2026 14:30" */
 fun formatDateTime(dateTime: LocalDateTime): String = dateTime.format(dateTimeFormatter)
+
+/** Both amounts are without VAT, netCents is for all the pieces. */
+internal fun belowCostWarning(part: Part, pieces: Int, netCents: Long): String? {
+    val cost = part.netCost(pieces) ?: return null
+    // The VAT is rounded on every piece, so up to half a cent for each isn't a real loss.
+    if (pieces == 0 || (cost - netCents) * 2 <= pieces) return null
+    return "Πουλάτε κάτω από το κόστος: «${part.name}» με ${formatCents(netCents / pieces)}, ενώ το αγοράσατε ${formatCents(cost / pieces)} (χωρίς ΦΠΑ, το ένα)."
+}

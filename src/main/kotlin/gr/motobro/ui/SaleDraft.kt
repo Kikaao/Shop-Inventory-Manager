@@ -16,7 +16,7 @@ import java.time.LocalDate
  * Editable line of the new sale. qty/price are observable so edits recompose the total.
  * Like on an invoice, the page shows the price without VAT and what gets saved is what the customer pays.
  */
-class SaleLineState(private val draft: SaleDraft, part: Part, wholesale: Boolean) {
+class SaleLineState(private val draft: SaleDraft, private val part: Part, wholesale: Boolean) {
     val partId = part.id
     val name = part.name
     val sku = part.sku
@@ -47,13 +47,9 @@ class SaleLineState(private val draft: SaleDraft, part: Part, wholesale: Boolean
         get() = (unitPriceCents ?: 0L) * (qty.toIntOrNull() ?: 0)
     val netCents: Long get() = withoutVat(lineTotalCents, vatRate ?: 0)
 
-    /** What the pieces cost us without VAT, like in the profit. Null when nobody has written a buying price. */
-    val netCostCents: Long?
-        get() {
-            if (unitCostCents == 0L) return null
-            val cost = unitCostCents * (qty.toIntOrNull() ?: 0)
-            return withoutVat(cost + vatOf(cost, costVatRate ?: 0), costVatRate ?: partRate)
-        }
+    /** Free items are asked on their own. */
+    fun costWarning(discountCents: Long): String? =
+        if (lineTotalCents == 0L) null else belowCostWarning(part, qty.toIntOrNull() ?: 0, netCents - discountCents)
 
     /** Follows the customer's prices, but keeps a price that was typed by hand. */
     fun suggestPrice(wholesale: Boolean) {
@@ -109,13 +105,8 @@ class SaleDraft {
     fun discounts(): List<Long> = shareDiscount(discountCents, lines.map { it.netCents })
     val pieces: Int get() = lines.sumOf { it.qty.toIntOrNull() ?: 0 }
 
-    /** How much the shop loses because of the discount, 0 when it doesn't. Items with an unknown cost don't count. */
-    val lossCents: Long
-        get() {
-            if (discountCents == 0L) return 0
-            val profit = lines.zip(discounts()).sumOf { (line, discount) -> line.netCostCents?.let { line.netCents - discount - it } ?: 0L }
-            return (-profit).coerceAtLeast(0)
-        }
+    /** The items sold for less than they cost us, from a low price or from the discount. */
+    fun costWarnings(): List<String> = lines.zip(discounts()).mapNotNull { (line, discount) -> line.costWarning(discount) }
 
     fun pickVat(on: Boolean) {
         plusVat = on

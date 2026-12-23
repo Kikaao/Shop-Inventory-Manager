@@ -71,6 +71,13 @@ class InvoiceLineState(
     /** Only when selling. The VAT is the one of the full price, also with a discount. */
     val netCents: Long get() = withoutVat(fullCents, vatRate ?: 0) - discountCents
 
+    /** Only when selling. An old line that keeps its price isn't asked again, free ones are asked on their own. */
+    fun costWarning(parts: List<Part>): String? {
+        if (id != null && priceCents == startPrice || fullCents == 0L) return null
+        val part = parts.firstOrNull { it.id == line.partId } ?: return null
+        return belowCostWarning(part, quantity ?: 0, netCents)
+    }
+
     /** Only when selling. An old entry without a part keeps its price as it is. */
     fun switchVat(on: Boolean, partRate: (Long) -> Int) {
         val partId = line.partId ?: return
@@ -202,6 +209,9 @@ class InvoiceDraft(
             lessPaidWarning(),
         )
     }
+
+    /** The items sold for less than they cost us. */
+    fun costWarnings(parts: List<Part>): List<String> = if (selling) lines.mapNotNull { it.costWarning(parts) } else emptyList()
 
     /** Payments of the invoice will get smaller or be deleted, so it's asked first. */
     private fun lessPaidWarning(): String? {

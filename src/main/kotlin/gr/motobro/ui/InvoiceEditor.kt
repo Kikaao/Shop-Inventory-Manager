@@ -91,7 +91,7 @@ fun InvoiceEditor(
     }
 
     fun checkDates() {
-        doubts = if (draft.problem() == null) draft.doubts() else emptyList()
+        doubts = if (draft.problem() == null) draft.doubts() + draft.costWarnings(parts.map { it.part }) else emptyList()
         if (doubts.isEmpty()) onSave()
     }
 
