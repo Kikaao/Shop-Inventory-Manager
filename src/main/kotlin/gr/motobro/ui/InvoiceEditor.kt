@@ -117,9 +117,15 @@ fun InvoiceEditor(
 
     LaunchedEffect(draft) { searchFocus.requestFocus() }
 
+    fun goBack() {
+        if (draft.hasChanges) confirmClose = true else onClose()
+    }
+    // The first Esc only clears the search.
+    EscapeBack { if (search.isNotEmpty()) search = "" else goBack() }
+
     Column(Modifier.fillMaxSize()) {
         PageBar(ownerName, if (draft.id == null) "Νέο τιμολόγιο" else "Τιμολόγιο") {
-            PlainButton("Πίσω", { if (draft.hasChanges) confirmClose = true else onClose() })
+            PlainButton("Πίσω", ::goBack)
             if (draft.id != null) PlainButton("Διαγραφή", { confirmDelete = true }, danger = true)
             MainButton("Αποθήκευση", ::save, large = true)
         }

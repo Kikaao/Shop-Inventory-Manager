@@ -61,6 +61,7 @@ internal fun NewSalePage(
     var freeLines by remember { mutableStateOf(listOf<String>()) }
     var doubts by remember { mutableStateOf(listOf<String>()) }
     var localError by remember { mutableStateOf<String?>(null) }
+    var confirmClose by remember { mutableStateOf(false) }
 
     val selectedCustomer = customers.firstOrNull { it.customer.id == draft.customerId }?.customer
     // The stock of now, as the sale can stay open while an invoice brings more.
@@ -114,6 +115,16 @@ internal fun NewSalePage(
         if (localError == null) {
             freeLines = lines.filter { parseEuroToCents(it.price) == 0L }.map { it.name }
             if (freeLines.isEmpty()) checkDate()
+        }
+    }
+
+    // The first Esc only clears the search. It's easy to press by mistake, so a sale with items is asked first.
+    EscapeBack {
+        when {
+            search.isNotEmpty() -> search = ""
+            customerSearch.isNotEmpty() -> customerSearch = ""
+            lines.isNotEmpty() -> confirmClose = true
+            else -> onClose()
         }
     }
 
@@ -201,6 +212,13 @@ internal fun NewSalePage(
                 MainButton("Καταχώρηση πώλησης", ::register, Modifier.fillMaxWidth(), large = true)
                 }
             }
+        }
+    }
+
+    if (confirmClose) {
+        MessagePopup("Έξοδος χωρίς αποθήκευση;", "Η πώληση δεν έχει καταχωρηθεί και θα χαθεί.", onClose = { confirmClose = false }) {
+            PlainButton("Έξοδος χωρίς αποθήκευση", onClose, danger = true)
+            MainButton("Επιστροφή", { confirmClose = false })
         }
     }
 

@@ -173,6 +173,15 @@ fun ArrowScroll(list: LazyListState) {
     }
 }
 
+/** For a page that opens over an other one, like an invoice. */
+@Composable
+fun EscapeBack(onBack: () -> Unit) {
+    PageKeyHandler(active = true) { key ->
+        if (key == Key.Escape) onBack()
+        key == Key.Escape
+    }
+}
+
 private const val SCROLL_STEP = 80f
 
 /** For a search field with its results under it. The first one is already marked. */
