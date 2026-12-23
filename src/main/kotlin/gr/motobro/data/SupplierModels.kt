@@ -68,6 +68,9 @@ data class SupplierLedger(
         get() = invoices.sumOf { it.invoice.amountCents } - payments.sumOf { it.amountCents }
 }
 
+/** One invoice or one payment to any supplier, only for the totals. */
+data class SupplierMoney(val supplier: Supplier, val date: LocalDate, val boughtCents: Long, val paidCents: Long)
+
 data class SupplierInput(
     val name: String,
     val phone: String,
@@ -82,6 +85,7 @@ data class SupplierInvoiceInput(
     val notes: String,
     val lines: List<InvoiceLine>,
     val removedLineIds: List<Long> = emptyList(),
+    val paid: PaidInput? = null, // null = leave the payments as they are
 )
 
 /** invoiceId == null means a general payment against the supplier's overall balance. */

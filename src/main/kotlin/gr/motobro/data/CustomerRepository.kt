@@ -109,6 +109,27 @@ class CustomerRepository {
             it[notes] = input.notes
         }
         updateChargeTotal(id)
+        input.paid?.let { savePaid(customerId, id, isNew = existingId == null, it, input.date) }
+    }
+
+    private fun savePaid(customer: Long, charge: Long, isNew: Boolean, paid: PaidInput, day: LocalDate) {
+        val bills = CustomerCharges.selectAll().where { CustomerCharges.customerId eq customer }
+            .map { Bill(it[CustomerCharges.id].value, it[CustomerCharges.date], it[CustomerCharges.amountCents]) }
+        val payments = CustomerPayments.selectAll().where { CustomerPayments.customerId eq customer }
+            .map { it.toPayment() }.map { Paid(it.id, it.chargeId, it.date, it.amountCents) }
+        val settlement = settle(charge, isNew, paid, bills, payments)
+
+        settlement.changed.forEach { (paymentId, cents) ->
+            if (cents == 0L) CustomerPayments.deleteWhere { CustomerPayments.id eq paymentId }
+            else CustomerPayments.update({ CustomerPayments.id eq paymentId }) { it[amountCents] = cents }
+        }
+        if (settlement.addCents > 0) CustomerPayments.insert {
+            it[customerId] = customer
+            it[chargeId] = charge
+            it[date] = paidDay(isNew, day)
+            it[amountCents] = settlement.addCents
+            it[byCard] = paid.byCard
+        }
     }
 
     /** Puts the items back in the stock. Payments stay, as general payments. */
@@ -127,8 +148,6 @@ class CustomerRepository {
         val parts = Parts.selectAll().where { Parts.id inList lines.map { it.partId!! } }.toList()
         val costs = parts.associate { it[Parts.id].value to it[Parts.costPriceCents] }
         val missingVat = missingVatByPrice()
-        val wholesale = isWholesale(customer)
-        val vatByPart = parts.associate { it[Parts.id].value to if (wholesale) 0 else it[Parts.vatRate] }
 
         val sale = Sales.insertAndGetId {
             it[dateTime] = day.atTime(LocalTime.now())
@@ -145,7 +164,7 @@ class CustomerRepository {
                 it[unitPriceCents] = line.unitPriceCents
                 it[unitCostCents] = costs.getValue(line.partId)
                 it[costVatRate] = missingVat[line.partId to costs.getValue(line.partId)]
-                it[vatRate] = vatByPart.getValue(line.partId)
+                it[vatRate] = line.vatRate
             }
             CustomerChargeLines.update({ CustomerChargeLines.id eq line.id!! }) { it[saleItemId] = item }
         }
@@ -175,6 +194,7 @@ class CustomerRepository {
             SaleItems.update({ SaleItems.id eq line[CustomerChargeLines.saleItemId]!! }) {
                 it[quantity] = line[CustomerChargeLines.quantity]
                 it[unitPriceCents] = line[CustomerChargeLines.unitPriceCents]
+                line[CustomerChargeLines.vatRate]?.let { rate -> it[vatRate] = rate }
             }
         }
         SaleItems.deleteWhere { SaleItems.id inList removedItems }
@@ -267,9 +287,17 @@ internal fun createCharge(customerId: Long, date: LocalDate): Long = CustomerCha
     it[amountCents] = 0
 }.value
 
-internal fun chargeLines(chargeId: Long): List<InvoiceLine> = CustomerChargeLines.selectAll()
-    .where { CustomerChargeLines.chargeId eq chargeId }
-    .map { it.toInvoiceLine(CustomerChargeLines) }
+internal fun chargeLines(chargeId: Long): List<InvoiceLine> {
+    val rows = CustomerChargeLines.selectAll().where { CustomerChargeLines.chargeId eq chargeId }.toList()
+    // Older lines don't have their VAT, but their sale does.
+    val oldItems = rows.filter { it[CustomerChargeLines.vatRate] == null }.mapNotNull { it[CustomerChargeLines.saleItemId]?.value }
+    val rates = if (oldItems.isEmpty()) emptyMap() else SaleItems.selectAll().where { SaleItems.id inList oldItems }
+        .associate { it[SaleItems.id].value to (it[SaleItems.vatRate] ?: VAT_RATE) }
+    return rows.map { row ->
+        val line = row.toInvoiceLine(CustomerChargeLines)
+        line.copy(vatRate = line.vatRate ?: rates[row[CustomerChargeLines.saleItemId]?.value])
+    }
+}
 
 internal fun updateChargeTotal(chargeId: Long) {
     CustomerCharges.update({ CustomerCharges.id eq chargeId }) {

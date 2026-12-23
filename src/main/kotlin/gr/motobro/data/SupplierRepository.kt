@@ -9,6 +9,7 @@ import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.insertAndGetId
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
+import java.time.LocalDate
 
 class SupplierRepository {
 
@@ -101,6 +102,18 @@ class SupplierRepository {
         SupplierLedger(supplier, invoicesWithStatus, payments, allocation.billDates)
     }
 
+    /** Also of the deleted suppliers, that money was spent too. */
+    suspend fun listMoney(): List<SupplierMoney> = Db.tx {
+        val suppliers = Suppliers.selectAll().map { it.toSupplier() }.associateBy { it.id }
+        val invoices = SupplierInvoices.selectAll().map {
+            SupplierMoney(suppliers.getValue(it[SupplierInvoices.supplierId].value), it[SupplierInvoices.invoiceDate], it[SupplierInvoices.amountCents], 0)
+        }
+        val payments = SupplierPayments.selectAll().map {
+            SupplierMoney(suppliers.getValue(it[SupplierPayments.supplierId].value), it[SupplierPayments.date], 0, it[SupplierPayments.amountCents])
+        }
+        invoices + payments
+    }
+
     suspend fun createSupplier(input: SupplierInput): Long = Db.tx {
         Suppliers.insertAndGetId {
             it[name] = input.name
@@ -159,6 +172,26 @@ class SupplierRepository {
             .forEach { updateCostPrice(it) }
         restoreCostPrices(oldLines.filter { it.id in input.removedLineIds }, oldVatRate)
         pricedByInvoice.forEach { updateCostPrice(it) }
+        input.paid?.let { savePaid(supplierId, id, isNew = invoiceId == null, it, input.invoiceDate) }
+    }
+
+    private fun savePaid(supplier: Long, invoice: Long, isNew: Boolean, paid: PaidInput, day: LocalDate) {
+        val bills = SupplierInvoices.selectAll().where { SupplierInvoices.supplierId eq supplier }
+            .map { Bill(it[SupplierInvoices.id].value, it[SupplierInvoices.invoiceDate], it[SupplierInvoices.amountCents]) }
+        val payments = SupplierPayments.selectAll().where { SupplierPayments.supplierId eq supplier }
+            .map { it.toPayment() }.map { Paid(it.id, it.invoiceId, it.date, it.amountCents) }
+        val settlement = settle(invoice, isNew, paid, bills, payments)
+
+        settlement.changed.forEach { (paymentId, cents) ->
+            if (cents == 0L) SupplierPayments.deleteWhere { SupplierPayments.id eq paymentId }
+            else SupplierPayments.update({ SupplierPayments.id eq paymentId }) { it[amountCents] = cents }
+        }
+        if (settlement.addCents > 0) SupplierPayments.insert {
+            it[supplierId] = supplier
+            it[invoiceId] = invoice
+            it[date] = paidDay(isNew, day)
+            it[amountCents] = settlement.addCents
+        }
     }
 
     /** Goes back to the invoice before, but only if the price came from the removed line and not by hand. */

@@ -59,6 +59,7 @@ import gr.motobro.data.SettingsRepository
 import gr.motobro.data.SupplierRepository
 import gr.motobro.ui.AnalysisScreen
 import gr.motobro.ui.AnalysisViewModel
+import gr.motobro.ui.KeyboardArea
 import gr.motobro.ui.AppTheme
 import gr.motobro.ui.BackupScreen
 import gr.motobro.ui.BackupViewModel
@@ -142,7 +143,7 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
     val customersVm = remember { CustomersViewModel(customerRepo, partRepo, scope) }
     val saleRepo = remember { SaleRepository() }
     val salesVm = remember { SalesViewModel(saleRepo, partRepo, customerRepo, scope) }
-    val analysisVm = remember { AnalysisViewModel(saleRepo, customerRepo, scope) }
+    val analysisVm = remember { AnalysisViewModel(saleRepo, customerRepo, SupplierRepository(), scope) }
     val backupVm = remember { BackupViewModel(settingsRepo, scope) }
     // A sale changes stock and (if credit) a customer's balance — refresh those screens too.
     salesVm.onDataChanged = {
@@ -183,33 +184,35 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
 
     AppTheme(darkMode) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Row(Modifier.fillMaxSize()) {
-                Sidebar(section, partsVm.lowStockParts.size, onSelect = { section = it }, onSettings = { showSettings = true })
-                Column(Modifier.weight(1f)) {
-                    if (backupVm.autoBackupFailed) {
-                        Text(
-                            "Το αυτόματο αντίγραφο απέτυχε — δείτε «Αντίγραφο»",
-                            Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    when (section) {
-                        Section.PARTS -> PartsScreen(partsVm)
-                        Section.LOW_STOCK -> LowStockScreen(
-                            partsVm,
-                            onEditPart = { pw ->
-                                section = Section.PARTS
-                                partsVm.openEdit(pw)
-                            },
-                            onNewInvoice = { supplierId, parts ->
-                                if (suppliersVm.draft?.hasChanges == true) waitingOrder = supplierId to parts else openOrder(supplierId, parts)
-                            },
-                        )
-                        Section.SUPPLIERS -> SuppliersScreen(suppliersVm)
-                        Section.CUSTOMERS -> CustomersScreen(customersVm)
-                        Section.SALES -> SalesScreen(salesVm)
-                        Section.ANALYSIS -> AnalysisScreen(analysisVm)
-                        Section.BACKUP -> BackupScreen(backupVm)
+            KeyboardArea(onPage = { step -> Section.entries.getOrNull(section.ordinal + step)?.let { section = it } }) {
+                Row(Modifier.fillMaxSize()) {
+                    Sidebar(section, partsVm.lowStockParts.size, onSelect = { section = it }, onSettings = { showSettings = true })
+                    Column(Modifier.weight(1f)) {
+                        if (backupVm.autoBackupFailed) {
+                            Text(
+                                "Το αυτόματο αντίγραφο απέτυχε — δείτε «Αντίγραφο»",
+                                Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        when (section) {
+                            Section.PARTS -> PartsScreen(partsVm)
+                            Section.LOW_STOCK -> LowStockScreen(
+                                partsVm,
+                                onEditPart = { pw ->
+                                    section = Section.PARTS
+                                    partsVm.openEdit(pw)
+                                },
+                                onNewInvoice = { supplierId, parts ->
+                                    if (suppliersVm.draft?.hasChanges == true) waitingOrder = supplierId to parts else openOrder(supplierId, parts)
+                                },
+                            )
+                            Section.SUPPLIERS -> SuppliersScreen(suppliersVm)
+                            Section.CUSTOMERS -> CustomersScreen(customersVm)
+                            Section.SALES -> SalesScreen(salesVm)
+                            Section.ANALYSIS -> AnalysisScreen(analysisVm)
+                            Section.BACKUP -> BackupScreen(backupVm)
+                        }
                     }
                 }
             }

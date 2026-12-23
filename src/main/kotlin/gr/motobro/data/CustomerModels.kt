@@ -17,7 +17,7 @@ data class CustomerWithBalance(
 
 enum class ChargeStatus { UNPAID, PARTIAL, PAID }
 
-/** The customer's invoice for one day. */
+/** An invoice of the customer. */
 data class CustomerCharge(
     val id: Long,
     val customerId: Long,
@@ -72,6 +72,7 @@ data class CustomerChargeInput(
     val notes: String,
     val lines: List<InvoiceLine>,
     val removedLineIds: List<Long> = emptyList(),
+    val paid: PaidInput? = null, // null = leave the payments as they are
 )
 
 /** chargeId == null means a general payment against the customer's overall balance. */

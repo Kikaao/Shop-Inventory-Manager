@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ fun CustomersScreen(vm: CustomersViewModel) {
             parts = vm.parts,
             buying = false,
             priceOf = { if (owner.useWholesale && it.wholesalePriceCents > 0) it.wholesalePriceCents else it.retailPriceCents },
+            priceHasVat = { !owner.useWholesale || it.wholesalePriceCents == 0L },
             error = vm.draftError,
             onCreatePart = vm::createPart,
             onSave = vm::saveDraft,
@@ -51,6 +53,12 @@ fun CustomersScreen(vm: CustomersViewModel) {
         return
     }
 
+    val names = rememberLazyListState()
+    val marked = arrowRows(
+        vm.keys.name, vm.filteredCustomers.map { it.customer.id }, names,
+        active = !vm.keys.inHistory,
+        onOpen = { vm.selectCustomer(it); vm.keys.inHistory = true },
+    )
     AccountPage(
         title = "Πελάτες",
         search = vm.query,
@@ -65,14 +73,19 @@ fun CustomersScreen(vm: CustomersViewModel) {
                     Modifier.padding(12.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> LazyColumn {
+                else -> LazyColumn(state = names) {
                     items(vm.filteredCustomers, key = { it.customer.id }) {
                         AccountRow(
                             it.customer.name,
                             it.customer.phone,
                             it.owedCents,
                             selected = it.customer.id == vm.selectedCustomerId,
-                            onClick = { vm.selectCustomer(it.customer.id) },
+                            marked = it.customer.id == marked,
+                            onClick = {
+                                vm.selectCustomer(it.customer.id)
+                                vm.keys.name.id = it.customer.id
+                                vm.keys.inHistory = false
+                            },
                         )
                     }
                 }
@@ -102,17 +115,36 @@ fun CustomersScreen(vm: CustomersViewModel) {
     }
 }
 
-private sealed class CustLedgerEntry(val date: LocalDate) {
-    class ChargeEntry(val item: CustomerChargeWithStatus) : CustLedgerEntry(item.charge.date)
-    class PaymentEntry(val item: CustomerPayment) : CustLedgerEntry(item.date)
+private sealed class CustLedgerEntry(val date: LocalDate, val key: String) {
+    class ChargeEntry(val item: CustomerChargeWithStatus) : CustLedgerEntry(item.charge.date, "chg-${item.charge.id}")
+    class PaymentEntry(val item: CustomerPayment) : CustLedgerEntry(item.date, "pay-${item.id}")
 }
 
 @Composable
 private fun CustomerLedgerView(ledger: gr.motobro.data.CustomerLedger, vm: CustomersViewModel) {
     var entryToDelete by remember { mutableStateOf<CustLedgerEntry?>(null) }
 
-    val entries = (ledger.charges.map { CustLedgerEntry.ChargeEntry(it) } + ledger.payments.map { CustLedgerEntry.PaymentEntry(it) })
+    val charges = ledger.charges.filter { it.charge.date in vm.period }
+    val payments = ledger.payments.filter { it.date in vm.period }
+    val entries = (charges.map { CustLedgerEntry.ChargeEntry(it) } + payments.map { CustLedgerEntry.PaymentEntry(it) })
+        .filter {
+            when (vm.historyFilter) {
+                HistoryFilter.ALL -> true
+                HistoryFilter.INVOICES -> it is CustLedgerEntry.ChargeEntry
+                HistoryFilter.PAYMENTS -> it is CustLedgerEntry.PaymentEntry
+            }
+        }
         .sortedByDescending { it.date }
+
+    val list = rememberLazyListState()
+    val marked = arrowRows(
+        vm.keys.entry, entries.map { it.key }, list,
+        // The old history stays for a moment when another name is opened.
+        active = vm.keys.inHistory && ledger.customer.id == vm.selectedCustomerId,
+        startAtFirst = true,
+        onBack = { vm.keys.inHistory = false },
+        onOpen = { key -> (entries.first { it.key == key } as? CustLedgerEntry.ChargeEntry)?.let { vm.open(it.item) } },
+    )
 
     AccountView(
         name = ledger.customer.name,
@@ -124,21 +156,29 @@ private fun CustomerLedgerView(ledger: gr.motobro.data.CustomerLedger, vm: Custo
         onNewInvoice = { vm.openNewInvoice() },
         onPayment = vm::openNewPayment,
         onEdit = { vm.openEditCustomer(CustomerWithBalance(ledger.customer, ledger.owedCents)) },
+        filter = vm.historyFilter,
+        onFilter = { vm.historyFilter = it },
         isEmpty = entries.isEmpty(),
+        emptyText = if (vm.period == Period.Preset.ALL) vm.historyFilter.empty else "Δεν βρέθηκε τίποτα σε αυτό το διάστημα.",
+        summary = {
+            PeriodTotals(
+                vm.period,
+                onPeriod = { vm.period = it },
+                boughtCents = charges.sumOf { it.charge.amountCents },
+                paidCents = payments.sumOf { it.amountCents },
+            )
+        },
+        historyState = list,
     ) {
-        items(entries, key = { entry ->
+        items(entries, key = { it.key }) { entry ->
             when (entry) {
-                is CustLedgerEntry.ChargeEntry -> "chg-${entry.item.charge.id}"
-                is CustLedgerEntry.PaymentEntry -> "pay-${entry.item.id}"
-            }
-        }) { entry ->
-            when (entry) {
-                is CustLedgerEntry.ChargeEntry -> ChargeRow(entry.item, onOpen = { vm.open(entry.item.charge) }, onDelete = { entryToDelete = entry })
+                is CustLedgerEntry.ChargeEntry -> ChargeRow(entry.item, marked = entry.key == marked, onOpen = { vm.open(entry.item) }, onDelete = { entryToDelete = entry })
                 is CustLedgerEntry.PaymentEntry -> HistoryPaymentRow(
                     entry.date,
                     if (entry.item.byCard) "Πληρωμή με κάρτα" else "Πληρωμή με μετρητά",
                     joinDetails(paidForText(ledger.paidDates[entry.item.id].orEmpty()), entry.item.notes),
                     entry.item.amountCents,
+                    marked = entry.key == marked,
                     onDelete = { entryToDelete = entry },
                 )
             }
@@ -165,7 +205,7 @@ private fun CustomerLedgerView(ledger: gr.motobro.data.CustomerLedger, vm: Custo
 }
 
 @Composable
-private fun ChargeRow(item: CustomerChargeWithStatus, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun ChargeRow(item: CustomerChargeWithStatus, marked: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
     val (status, color) = when (item.status) {
         ChargeStatus.PAID -> "Εξοφλημένο" to LocalExtraColors.current.ok
         ChargeStatus.PARTIAL -> "Μένουν ${formatCents(item.leftCents)}" to MaterialTheme.colorScheme.tertiary
@@ -178,6 +218,7 @@ private fun ChargeRow(item: CustomerChargeWithStatus, onOpen: () -> Unit, onDele
         status,
         color,
         item.charge.amountCents,
+        marked,
         onOpen,
         onDelete,
     )

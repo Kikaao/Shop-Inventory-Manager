@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.state.ToggleableState
@@ -68,8 +70,15 @@ fun LowStockScreen(vm: PartsViewModel, onEditPart: (PartWithFitments) -> Unit, o
 
         PageContent {
             Panel(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                val list = rememberLazyListState()
+                val readyRows = suppliers.flatMap { supplier -> bySupplier.getValue(supplier).map { it.part.id } }
+                val allRows = (if (toPick.isEmpty()) emptyList() else listOf("pick") + toPick.map { it.part.id }) +
+                    suppliers.flatMap { supplier -> listOf("supplier-${supplier?.id}") + bySupplier.getValue(supplier).map { it.part.id } }
+                val marked = arrowRows(remember { RowMark() }, readyRows, list, allRows) { id ->
+                    onEditPart(ready.first { it.part.id == id })
+                }
                 TableHeader(columns)
-                LazyColumn {
+                LazyColumn(state = list) {
                     if (toPick.isNotEmpty()) {
                         item(key = "pick") { GroupRow("Διαλέξτε προμηθευτή") }
                         items(toPick, key = { it.part.id }) { pw ->
@@ -97,6 +106,7 @@ fun LowStockScreen(vm: PartsViewModel, onEditPart: (PartWithFitments) -> Unit, o
                                 pw,
                                 vm.offerFor(pw.part),
                                 ticked = pw.part.id in tickedIds,
+                                marked = pw.part.id == marked,
                                 onTick = supplier?.let { { vm.tick(it.id, listOf(pw.part.id), on = pw.part.id !in tickedIds) } },
                                 onClick = { onEditPart(pw) },
                                 onChange = if (severalSuppliers) ({ vm.unpickSupplier(pw.part.id) }) else null,
@@ -149,12 +159,13 @@ private fun LowStockRow(
     pw: PartWithFitments,
     offer: PartOffer?,
     ticked: Boolean,
+    marked: Boolean,
     onTick: (() -> Unit)?, // null without a supplier, as an invoice needs one
     onClick: () -> Unit,
     onChange: (() -> Unit)?,
 ) {
     val p = pw.part
-    TableRow(height = 40.dp, onClick = onClick) {
+    TableRow(height = 40.dp, marked = marked, onClick = onClick) {
         TickBox(if (onTick == null) null else ToggleableState(ticked), p.name, onClick = { onTick?.invoke() })
         Cell(name) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

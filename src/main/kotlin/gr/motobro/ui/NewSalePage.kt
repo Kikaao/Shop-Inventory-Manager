@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import gr.motobro.data.CustomerWithBalance
 import gr.motobro.data.PartWithFitments
+import gr.motobro.data.Part
 import gr.motobro.data.PaymentType
 import gr.motobro.data.SaleInput
 import gr.motobro.data.SaleLineInput
@@ -74,6 +75,11 @@ internal fun NewSalePage(
         else parts.filter {
             it.part.id !in lines.map(SaleLineState::partId) && matchesPart(it, search)
         }.take(6)
+    }
+
+    fun addPart(part: Part) {
+        lines.add(SaleLineState(part, wholesale))
+        search = ""
     }
 
     fun submit() {
@@ -126,14 +132,16 @@ internal fun NewSalePage(
                 Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Field(search, { search = it }, Modifier.fillMaxWidth(), placeholder = "Γράψτε κωδικό, όνομα ή μοντέλο μηχανής", large = true)
+                val mark = rememberResultMark(search)
+                Field(
+                    search, { search = it },
+                    Modifier.fillMaxWidth().arrowResults(mark, searchResults.size) { addPart(searchResults[it].part) },
+                    placeholder = "Γράψτε κωδικό, όνομα ή μοντέλο μηχανής", large = true,
+                )
                 if (searchResults.isNotEmpty()) {
                     Panel(Modifier.fillMaxWidth()) {
-                        searchResults.forEach { pw ->
-                            ResultRow(pw.part.name, "απόθεμα: ${pw.part.quantity}  ·  ${formatCents(pw.part.retailPriceCents)}") {
-                                lines.add(SaleLineState(pw.part, wholesale))
-                                search = ""
-                            }
+                        searchResults.forEachIndexed { index, pw ->
+                            ResultRow(pw.part.name, "απόθεμα: ${pw.part.quantity}  ·  ${formatCents(pw.part.retailPriceCents)}", marked = index == mark.index) { addPart(pw.part) }
                         }
                     }
                 }
@@ -248,9 +256,14 @@ private fun CustomerPicker(
 ) {
     val q = normalizeForSearch(search.trim())
     val found = customers.filter { matchesQuery("${it.customer.name} ${it.customer.phone}", q) }
-    Field(search, onSearch, label = "Πελάτης", placeholder = "Όνομα ή τηλέφωνο")
+    val mark = rememberResultMark(search)
+    Field(
+        search, onSearch,
+        Modifier.arrowResults(mark, found.size.coerceAtMost(SHOWN_CUSTOMERS)) { onPick(found[it]) },
+        label = "Πελάτης", placeholder = "Όνομα ή τηλέφωνο",
+    )
     Panel(Modifier.fillMaxWidth()) {
-        found.take(SHOWN_CUSTOMERS).forEach { c -> ResultRow(c.customer.name, c.customer.phone) { onPick(c) } }
+        found.take(SHOWN_CUSTOMERS).forEachIndexed { index, c -> ResultRow(c.customer.name, c.customer.phone, marked = index == mark.index) { onPick(c) } }
         val hint = when {
             customers.isEmpty() -> "Δεν υπάρχουν πελάτες — προσθέστε από την καρτέλα Πελάτες"
             found.isEmpty() -> "Δεν βρέθηκε πελάτης."

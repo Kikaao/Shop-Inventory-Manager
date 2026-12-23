@@ -29,7 +29,7 @@ data class InvoiceLine(
     val quantity: Int,
     val unitPriceCents: Long,
     val inSales: Boolean = false,
-    val vatRate: Int? = null, // only on supplier lines
+    val vatRate: Int? = null, // goes on top of a supplier price, is inside a customer price
     val supplierCode: String = "", // only on supplier lines
 ) {
     val totalCents: Long get() = unitPriceCents * quantity
@@ -103,10 +103,8 @@ internal fun InvoiceLineTable.saveLines(
                 it[name] = line.name
                 it[quantity] = line.quantity
                 it[unitPriceCents] = line.unitPriceCents
-                if (table == SupplierInvoiceLines) {
-                    it[SupplierInvoiceLines.vatRate] = line.vatRate
-                    it[SupplierInvoiceLines.supplierCode] = line.supplierCode
-                }
+                it[vatRate] = line.vatRate
+                if (table == SupplierInvoiceLines) it[SupplierInvoiceLines.supplierCode] = line.supplierCode
             }
             move(line.partId, line.quantity)
         } else {
@@ -115,6 +113,7 @@ internal fun InvoiceLineTable.saveLines(
             table.update({ table.id eq line.id }) {
                 it[quantity] = line.quantity
                 it[unitPriceCents] = line.unitPriceCents
+                it[vatRate] = line.vatRate
                 if (table == SupplierInvoiceLines) it[SupplierInvoiceLines.supplierCode] = line.supplierCode
             }
             move(before.partId, line.quantity - before.quantity)
@@ -149,7 +148,7 @@ internal fun ResultRow.toInvoiceLine(table: InvoiceLineTable) = InvoiceLine(
     quantity = this[table.quantity],
     unitPriceCents = this[table.unitPriceCents],
     inSales = table == CustomerChargeLines && this[CustomerChargeLines.saleItemId] != null,
-    vatRate = if (table == SupplierInvoiceLines) this[SupplierInvoiceLines.vatRate] else null,
+    vatRate = this[table.vatRate],
     supplierCode = if (table == SupplierInvoiceLines) this[SupplierInvoiceLines.supplierCode] else "",
 )
 
@@ -201,6 +200,7 @@ internal fun addSaleItem(charge: Long, item: ResultRow) {
         it[name] = item[SaleItems.partName]
         it[quantity] = item[SaleItems.quantity]
         it[unitPriceCents] = item[SaleItems.unitPriceCents]
+        it[vatRate] = item[SaleItems.vatRate]
     }
 }
 

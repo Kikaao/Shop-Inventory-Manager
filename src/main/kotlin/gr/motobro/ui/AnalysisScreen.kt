@@ -1,6 +1,7 @@
 package gr.motobro.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,19 +16,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import gr.motobro.data.Expenses
 import gr.motobro.data.Profit
 import gr.motobro.data.SoldPart
+import gr.motobro.data.SupplierMoney
 import gr.motobro.data.TopCustomer
 import gr.motobro.data.Totals
+import gr.motobro.data.expensesByDay
+import gr.motobro.data.expensesBySupplier
 import gr.motobro.data.mostSold
 import gr.motobro.data.profitOf
 import gr.motobro.data.topCustomers
@@ -58,41 +70,39 @@ fun AnalysisScreen(vm: AnalysisViewModel) {
     val customers = remember(sales, payments, vm.customerNames) {
         topCustomers(sales.map { it.sale }, payments, vm.customerNames, SHOWN_TOP_CUSTOMERS)
     }
+    val supplierMoney = remember(vm.supplierMoney, vm.period) { vm.supplierMoney.filter { it.date in vm.period } }
+    var explainProfit by remember { mutableStateOf(false) }
     val total = days.fold(Totals()) { sum, (_, day) -> sum + day }
 
+    if (explainProfit) ProfitDialog(total.sales, profit, onClose = { explainProfit = false })
+
     Column(Modifier.fillMaxSize()) {
-        PageBar("Ανάλυση") {
-            Box(Modifier.weight(4f), contentAlignment = Alignment.CenterEnd) { PeriodPicker(vm.period, onSelect = { vm.period = it }) }
-        }
+        PageBar("Ανάλυση")
         if (vm.loading) {
             Loading()
             return@Column
         }
 
+        val list = rememberLazyListState()
+        ArrowScroll(list)
         LazyColumn(
+            state = list,
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            item { PeriodPicker(vm.period, onSelect = { vm.period = it }) }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TotalCard("Εισπράξεις", total.moneyIn, "Μετρητά και κάρτα μαζί")
-                    TotalCard("Μετρητά", total.cashIn, "Πωλήσεις ${formatCents(total.cashSales)}\nΠληρωμές ${formatCents(total.cashPayments)}")
-                    TotalCard("Κάρτα", total.cardIn, "Πωλήσεις ${formatCents(total.cardSales)}\nΠληρωμές ${formatCents(total.cardPayments)}")
-                    TotalCard("Πωλήσεις", total.sales, "Πλήθος: ${sales.size}")
-                    TotalCard("Επί πιστώσει", total.creditSales, "Μετράει όταν πληρωθεί")
-                    TotalCard("Κέρδος", profit.profitCents, "Χωρίς ΦΠΑ, από όλες\nτις πωλήσεις")
+                    TotalCard("Μπήκαν", total.moneyIn, "Μετρητά, κάρτα και\nπληρωμές πελατών")
+                    TotalCard("Έξοδα", supplierMoney.sumOf { it.paidCents }, "Όσα πληρώθηκαν\nσε προμηθευτές")
+                    TotalCard("Επί πιστώσει", total.creditSales, "Όσα πουλήθηκαν με\nπίστωση σε πελάτες")
+                    TotalCard("Κέρδος", profit.profitCents, "Από τα ανταλλακτικά", onExplain = { explainProfit = true })
                 }
             }
-            item {
-                Text(
-                    "Οι πληρωμές προς προμηθευτές δεν αφαιρούνται από τα μετρητά. " +
-                        "Το κέρδος είναι πριν από ενοίκιο, ρεύμα και άλλα έξοδα.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (profit.unknown.isNotEmpty()) {
+            if (profit.unknown.isNotEmpty()) {
+                item {
                     Text(
-                        "Δεν μετράνε στο κέρδος, γιατί δεν έχουν τιμή αγοράς: ${profit.unknown.sorted().joinToString(", ")}.",
+                        "Κάποια ανταλλακτικά (${profit.unknown.size}) δεν μετράνε στο κέρδος, γιατί δεν έχουν τιμή αγοράς. Δείτε τα στα «${AnalysisTab.PARTS.label}».",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -102,7 +112,7 @@ fun AnalysisScreen(vm: AnalysisViewModel) {
             if (days.isEmpty()) {
                 item {
                     Text(
-                        "Δεν υπάρχουν κινήσεις σε αυτό το διάστημα.",
+                        "Δεν υπάρχουν πωλήσεις ή πληρωμές πελατών σε αυτό το διάστημα.",
                         Modifier.padding(vertical = 24.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -112,37 +122,124 @@ fun AnalysisScreen(vm: AnalysisViewModel) {
             // For one day the cards already say it all.
             if (days.size > 1) item { DaysChart(days) }
 
-            if (days.size > 1 || parts.isNotEmpty()) {
+            if (days.isNotEmpty() || supplierMoney.isNotEmpty()) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AnalysisTab.entries.forEach { PlainButton(it.label, { vm.tab = it }, selected = it == vm.tab) }
+                    }
+                }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (days.size > 1) DaysTable(days, profitByDay, Modifier.weight(1.25f))
-                        if (parts.isNotEmpty()) PartsTable(parts, Modifier.weight(1f))
+                        when (vm.tab) {
+                            AnalysisTab.DAYS -> {
+                                if (days.size > 1) DaysTable(days, profitByDay, Modifier.weight(1.7f))
+                                MoneyInTable(total, sales.size, Modifier.weight(1f))
+                            }
+                            AnalysisTab.EXPENSES ->
+                                if (supplierMoney.isNotEmpty()) {
+                                    ExpensesTable("Έξοδα ανά προμηθευτή", "Προμηθευτής", suppliersWithTotal(supplierMoney), Modifier.weight(1.25f))
+                                    ExpensesTable("Έξοδα ανά ημέρα", "Ημ/νία", expensesByDay(supplierMoney).map { (it, sum) -> formatDate(it) to sum }, Modifier.weight(1f))
+                                } else NothingText("Δεν υπάρχουν έξοδα σε αυτό το διάστημα.")
+                            AnalysisTab.PARTS -> {
+                                if (parts.isNotEmpty()) PartsTable(parts, profit.unknown, Modifier.weight(1.25f)) else NothingText("Δεν υπάρχουν πωλήσεις σε αυτό το διάστημα.")
+                                if (days.size > 1) BestOfDayTable(days.map { it.first }, bestOfDay, Modifier.weight(1f))
+                            }
+                            AnalysisTab.CUSTOMERS ->
+                                if (customers.isNotEmpty()) CustomersTable(customers, Modifier.weight(1f)) else NothingText("Κανένας πελάτης δεν πλήρωσε σε αυτό το διάστημα.")
+                        }
                     }
                 }
             }
+        }
+    }
+}
 
-            if (customers.isNotEmpty() || days.size > 1) {
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (customers.isNotEmpty()) CustomersTable(customers, Modifier.weight(1.25f))
-                        if (days.size > 1) BestOfDayTable(days.map { it.first }, bestOfDay, Modifier.weight(1f))
-                    }
-                }
+/** The steps from the sales to the profit, as it can't be found from the other numbers of the page. */
+@Composable
+private fun ProfitDialog(salesCents: Long, profit: Profit, onClose: () -> Unit) {
+    Popup(
+        "Πώς βγαίνει το κέρδος",
+        onClose,
+        closeOnClickOutside = true,
+        actions = { MainButton("Εντάξει", onClose) },
+    ) {
+        val notCounted = salesCents - profit.soldCents
+        ProfitStep("Πωλήσεις, και με πίστωση", formatCents(salesCents))
+        if (notCounted != 0L) ProfitStep("Ανταλλακτικά χωρίς τιμή αγοράς", "− " + formatCents(notCounted))
+        ProfitStep("ΦΠΑ", "− " + formatCents(profit.soldCents - profit.soldNetCents))
+        ProfitStep("Τι κόστισαν, χωρίς ΦΠΑ", "− " + formatCents(profit.soldNetCents - profit.profitCents))
+        HorizontalDivider()
+        ProfitStep("Κέρδος", formatCents(profit.profitCents), bold = true)
+        Text(
+            "Το κόστος μετράει όταν πουληθεί το ανταλλακτικό, όχι όταν πληρωθεί ο προμηθευτής. " +
+                "Ενοίκιο, ρεύμα και μισθοί δεν έχουν αφαιρεθεί.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ProfitStep(label: String, amount: String, bold: Boolean = false) {
+    val weight = if (bold) FontWeight.Bold else FontWeight.Normal
+    Row(Modifier.fillMaxWidth()) {
+        Text(label, Modifier.weight(1f), fontWeight = weight)
+        Text(amount, fontWeight = weight)
+    }
+}
+
+/** onExplain adds a link that shows how the number is calculated. */
+@Composable
+private fun RowScope.TotalCard(label: String, cents: Long, details: String, onExplain: (() -> Unit)? = null) {
+    Panel(Modifier.weight(1f)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(formatCents(cents), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+            Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            onExplain?.let {
+                Text("Πώς βγαίνει;", Modifier.clickable(onClick = it), style = MaterialTheme.typography.bodySmall, textDecoration = TextDecoration.Underline)
             }
         }
     }
 }
 
 @Composable
-private fun RowScope.TotalCard(label: String, cents: Long, details: String) {
-    Panel(Modifier.weight(1f)) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(formatCents(cents), style = MaterialTheme.typography.titleLarge, maxLines = 1)
-            Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
-        }
+private fun RowScope.NothingText(text: String) =
+    Text(text, Modifier.weight(1f).padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** Where the money came from. */
+@Composable
+private fun MoneyInTable(total: Totals, saleCount: Int, modifier: Modifier) {
+    Panel(modifier) {
+        PanelTitle("Από πού ήρθαν τα χρήματα")
+        TableHeader(moneyColumns, gap = 6.dp)
+        MoneyInRow("Μετρητά", total.cashSales, total.cashPayments, total.cashIn)
+        MoneyInRow("Κάρτα", total.cardSales, total.cardPayments, total.cardIn)
+        MoneyInRow("Σύνολο", total.cashSales + total.cardSales, total.cashPayments + total.cardPayments, total.moneyIn)
+        Text(
+            "Πουλήθηκαν συνολικά ${formatCents(total.sales)} (πλήθος: $saleCount). Από αυτά ${formatCents(total.creditSales)} " +
+                "είναι επί πιστώσει και μπαίνουν στα χρήματα όταν πληρωθούν.",
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
+
+@Composable
+private fun MoneyInRow(label: String, sales: Long, payments: Long, sum: Long) = TableRow(height = small, gap = 6.dp) {
+    TextCell(moneyColumns[0], label, small = true)
+    TextCell(moneyColumns[1], formatCents(sales), small = true)
+    TextCell(moneyColumns[2], formatCents(payments), small = true)
+    TextCell(moneyColumns[3], formatCents(sum), small = true, bold = true)
+}
+
+private val moneyColumns = listOf(
+    TableColumn("", 58.dp),
+    TableColumn("Πωλήσεις", weight = 1f, end = true),
+    TableColumn("Πληρωμές", weight = 1f, end = true),
+    TableColumn("Σύνολο", weight = 1f, end = true),
+)
 
 /** Cash and card of each day, one on top of the other. */
 @Composable
@@ -156,7 +253,7 @@ private fun DaysChart(days: List<Pair<LocalDate, Totals>>) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    "Εισπράξεις ανά ημέρα" + (if (days.size > SHOWN_BARS) " (οι $SHOWN_BARS τελευταίες)" else ""),
+                    "Χρήματα που μπήκαν ανά ημέρα" + (if (days.size > SHOWN_BARS) " (οι $SHOWN_BARS τελευταίες)" else ""),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
                 )
@@ -222,14 +319,41 @@ private val dayColumns = listOf(
     TableColumn("Ημ/νία", 70.dp),
     TableColumn("Μετρητά", weight = 1f, end = true),
     TableColumn("Κάρτα", weight = 1f, end = true),
-    TableColumn("Εισπράξεις", weight = 1f, end = true),
+    TableColumn("Μπήκαν", weight = 1f, end = true),
     TableColumn("Πίστωση", weight = 1f, end = true),
     TableColumn("Πωλήσεις", weight = 1f, end = true),
     TableColumn("Κέρδος", weight = 1f, end = true),
 )
 
+private fun suppliersWithTotal(money: List<SupplierMoney>): List<Pair<String, Expenses>> =
+    expensesBySupplier(money).map { (supplier, sum) -> supplier.name to sum } +
+        ("Σύνολο" to Expenses(money.sumOf { it.boughtCents }, money.sumOf { it.paidCents }))
+
+/** Paid is the money that really left, bought is what the invoices of the same days ask for. */
 @Composable
-private fun PartsTable(parts: List<SoldPart>, modifier: Modifier) {
+private fun ExpensesTable(title: String, first: String, rows: List<Pair<String, Expenses>>, modifier: Modifier) {
+    val columns = listOf(
+        TableColumn(first, weight = 1f),
+        TableColumn("Αγορές", 90.dp, end = true),
+        TableColumn("Πλήρωσα", 90.dp, end = true),
+    )
+    Panel(modifier.heightIn(max = tableHeight)) {
+        PanelTitle(title)
+        TableHeader(columns)
+        LazyColumn {
+            items(rows) { (label, sum) ->
+                TableRow(height = small) {
+                    TextCell(columns[0], label, small = true)
+                    TextCell(columns[1], formatCents(sum.boughtCents), small = true)
+                    TextCell(columns[2], formatCents(sum.paidCents), small = true, bold = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PartsTable(parts: List<SoldPart>, unknown: Set<String>, modifier: Modifier) {
     Panel(modifier) {
         PanelTitle("Πρώτα σε πωλήσεις")
         TableHeader(partColumns, gap = 8.dp)
@@ -248,6 +372,14 @@ private fun PartsTable(parts: List<SoldPart>, modifier: Modifier) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (unknown.isNotEmpty()) {
+            Text(
+                "Δεν μετράνε στο κέρδος, γιατί δεν έχουν τιμή αγοράς: ${unknown.sorted().joinToString(", ")}.",
+                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
     }
 }
 

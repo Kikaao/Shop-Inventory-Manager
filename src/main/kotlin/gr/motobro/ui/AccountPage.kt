@@ -16,10 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +32,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlin.math.abs
+
+/** Where the arrows are on this page. It lives in the view model, so it's the same after an invoice is closed. */
+class AccountKeys {
+    val name = RowMark()
+    val entry = RowMark()
+    var inHistory by mutableStateOf(false)
+}
 
 /** The page of suppliers and of customers: the names on the left, the selected one on the right. */
 @Composable
@@ -64,8 +75,8 @@ fun AccountPage(
 private val accountColumns = listOf(TableColumn("Όνομα", weight = 1f), TableColumn("Υπόλοιπο", 84.dp, end = true))
 
 @Composable
-fun AccountRow(name: String, phone: String, owedCents: Long, selected: Boolean, onClick: () -> Unit) {
-    TableRow(height = 44.dp, selected = selected, onClick = onClick) {
+fun AccountRow(name: String, phone: String, owedCents: Long, selected: Boolean, marked: Boolean, onClick: () -> Unit) {
+    TableRow(height = 44.dp, selected = selected, marked = marked, onClick = onClick) {
         Cell(accountColumns[0]) {
             Column {
                 Text(name, fontWeight = FontWeight.SemiBold)
@@ -81,6 +92,13 @@ fun AccountRow(name: String, phone: String, owedCents: Long, selected: Boolean, 
     }
 }
 
+/** What the history shows. empty = the text when there is nothing of it. */
+enum class HistoryFilter(val label: String, val empty: String) {
+    ALL("Όλα", "Δεν υπάρχει ιστορικό ακόμη."),
+    INVOICES("Τιμολόγια", "Δεν υπάρχουν τιμολόγια ακόμη."),
+    PAYMENTS("Πληρωμές", "Δεν υπάρχουν πληρωμές ακόμη."),
+}
+
 /** Name, debt, the buttons and under them the history. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -93,7 +111,12 @@ fun AccountView(
     onNewInvoice: () -> Unit,
     onPayment: () -> Unit,
     onEdit: () -> Unit,
+    filter: HistoryFilter,
+    onFilter: (HistoryFilter) -> Unit,
     isEmpty: Boolean,
+    emptyText: String = filter.empty,
+    summary: (@Composable () -> Unit)? = null, // between the buttons and the history
+    historyState: LazyListState,
     history: LazyListScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -131,15 +154,47 @@ fun AccountView(
             PlainButton("Επεξεργασία στοιχείων", onEdit)
         }
         error?.let { ErrorText(it) }
+        summary?.invoke()
         Panel(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            PanelTitle("Ιστορικό")
+            Row(
+                Modifier.padding(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Ιστορικό", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                HistoryFilter.entries.forEach { PlainButton(it.label, { onFilter(it) }, selected = it == filter, small = true) }
+            }
+            HorizontalDivider()
             if (isEmpty) {
-                Text("Δεν υπάρχει ιστορικό ακόμη.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(emptyText, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 TableHeader(historyColumns)
-                LazyColumn(content = history)
+                LazyColumn(state = historyState, content = history)
             }
         }
+    }
+}
+
+/** What was bought and what was paid in the period. The debt above is always the whole one. */
+@Composable
+fun PeriodTotals(period: Period, onPeriod: (Period) -> Unit, boughtCents: Long, paidCents: Long) {
+    Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PeriodPicker(period, onPeriod, short = true)
+            Row(Modifier.fillMaxWidth()) {
+                PeriodTotal("Αγορές", boughtCents)
+                PeriodTotal("Πληρωμές", paidCents)
+                PeriodTotal("Διαφορά", boughtCents - paidCents)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.PeriodTotal(label: String, cents: Long) {
+    Column(Modifier.weight(1f)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(formatCents(cents), style = MaterialTheme.typography.titleLarge, maxLines = 1)
     }
 }
 
@@ -159,16 +214,17 @@ fun HistoryInvoiceRow(
     status: String,
     statusColor: Color,
     amountCents: Long,
+    marked: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
-) = HistoryRow(date, title, details, onOpen, onDelete) {
+) = HistoryRow(date, title, details, marked, onOpen, onDelete) {
     Cell(historyColumns[2]) { Text(status, style = MaterialTheme.typography.titleSmall, color = statusColor) }
     TextCell(historyColumns[3], formatCents(amountCents), bold = true)
 }
 
 @Composable
-fun HistoryPaymentRow(date: LocalDate, title: String, details: String, amountCents: Long, onDelete: () -> Unit) =
-    HistoryRow(date, title, details, onOpen = null, onDelete) {
+fun HistoryPaymentRow(date: LocalDate, title: String, details: String, amountCents: Long, marked: Boolean, onDelete: () -> Unit) =
+    HistoryRow(date, title, details, marked, onOpen = null, onDelete) {
         Cell(historyColumns[2]) {}
         TextCell(historyColumns[3], "− " + formatCents(amountCents), bold = true, color = LocalExtraColors.current.ok)
     }
@@ -178,11 +234,12 @@ private fun HistoryRow(
     date: LocalDate,
     title: String,
     details: String,
+    marked: Boolean,
     onOpen: (() -> Unit)?,
     onDelete: () -> Unit,
     amounts: @Composable RowScope.() -> Unit,
 ) {
-    TableRow(height = 50.dp, onClick = onOpen) {
+    TableRow(height = 50.dp, marked = marked, onClick = onOpen) {
         TextCell(historyColumns[0], formatDate(date), small = true)
         Cell(historyColumns[1]) {
             Column {

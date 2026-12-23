@@ -23,9 +23,24 @@ class Costs(
     }
 }
 
-/** costCents is with VAT, profitCents without it. unknown = parts that couldn't be counted. */
-data class Profit(val costCents: Long = 0, val profitCents: Long = 0, val unknown: Set<String> = emptySet()) {
-    operator fun plus(o: Profit) = Profit(costCents + o.costCents, profitCents + o.profitCents, unknown + o.unknown)
+/**
+ * costCents is with VAT, profitCents without it. unknown = parts that couldn't be counted.
+ * soldCents and soldNetCents = what the counted parts were sold for, with and without VAT.
+ */
+data class Profit(
+    val costCents: Long = 0,
+    val profitCents: Long = 0,
+    val unknown: Set<String> = emptySet(),
+    val soldCents: Long = 0,
+    val soldNetCents: Long = 0,
+) {
+    operator fun plus(o: Profit) = Profit(
+        costCents + o.costCents,
+        profitCents + o.profitCents,
+        unknown + o.unknown,
+        soldCents + o.soldCents,
+        soldNetCents + o.soldNetCents,
+    )
 }
 
 /**
@@ -37,7 +52,8 @@ fun profitOf(items: List<SaleItem>, costs: Costs): Profit = items.fold(Profit())
     sum + if (cost == null) {
         Profit(unknown = setOf(item.partName))
     } else {
-        Profit(cost, withoutVat(item.lineTotalCents, item.vatRate) - withoutVat(cost, costs.rateOf(item.partId)))
+        val net = withoutVat(item.lineTotalCents, item.vatRate)
+        Profit(cost, net - withoutVat(cost, costs.rateOf(item.partId)), soldCents = item.lineTotalCents, soldNetCents = net)
     }
 }
 

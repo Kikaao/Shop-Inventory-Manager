@@ -5,12 +5,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import gr.motobro.data.InsufficientStockException
 import gr.motobro.data.Part
+import gr.motobro.data.PaidByOthersException
 import gr.motobro.data.PartDeletedException
 import gr.motobro.data.PartInput
 import gr.motobro.data.PartRepository
 import gr.motobro.data.PartWithFitments
 import gr.motobro.data.SupplierInput
-import gr.motobro.data.SupplierInvoice
+import gr.motobro.data.SupplierInvoiceWithStatus
 import gr.motobro.data.SupplierInvoiceInput
 import gr.motobro.data.SupplierLedger
 import gr.motobro.data.SupplierPaymentInput
@@ -28,6 +29,10 @@ class SuppliersViewModel(
     var allSuppliers by mutableStateOf(listOf<SupplierWithBalance>())
         private set
     var query by mutableStateOf("")
+    // Here and not on the page, so it stays after an invoice is opened and closed.
+    var historyFilter by mutableStateOf(HistoryFilter.ALL)
+    var period by mutableStateOf<Period>(Period.Preset.ALL)
+    val keys = AccountKeys()
     var loading by mutableStateOf(true)
         private set
 
@@ -124,7 +129,8 @@ class SuppliersViewModel(
         return InvoiceDraft(id = null, startDate = LocalDate.now(), startVatRate = fresh.invoices.firstOrNull()?.invoice?.vatRate ?: 0)
     }
 
-    fun open(invoice: SupplierInvoice) {
+    fun open(item: SupplierInvoiceWithStatus) {
+        val invoice = item.invoice
         show(
             InvoiceDraft(
                 id = invoice.id,
@@ -134,6 +140,7 @@ class SuppliersViewModel(
                 startNotes = invoice.notes,
                 startVatRate = invoice.vatRate,
                 startLines = invoice.lines,
+                startPaidCents = item.paidCents,
             ),
         )
     }
@@ -183,6 +190,7 @@ class SuppliersViewModel(
                     notes = current.notes.trim(),
                     lines = current.lines.map { it.toLine() },
                     removedLineIds = current.removedLineIds,
+                    paid = current.paidInput(),
                 ),
             )
         }
@@ -202,6 +210,8 @@ class SuppliersViewModel(
                 onDataChanged?.invoke()
             } catch (e: InsufficientStockException) {
                 draftError = "Δεν γίνεται να αφαιρεθούν ${e.requested} τεμ. από «${e.partName}», γιατί στο απόθεμα υπάρχουν μόνο ${e.available}."
+            } catch (e: PaidByOthersException) {
+                draftError = "Το τιμολόγιο καλύπτεται και από πληρωμή που δεν έγινε μόνο για αυτό. Διαγράψτε πρώτα εκείνη την πληρωμή από το Ιστορικό."
             } catch (e: PartDeletedException) {
                 draftError = "Το «${e.partName}» έχει διαγραφεί από τα ανταλλακτικά. Αφαιρέστε το από το τιμολόγιο."
             } finally {

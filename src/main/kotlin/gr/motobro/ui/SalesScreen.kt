@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -71,12 +72,15 @@ fun SalesScreen(vm: SalesViewModel) {
                 )
                 if (shown.isEmpty()) return@PageContent
                 Panel(Modifier.fillMaxWidth()) {
+                    val list = rememberLazyListState()
+                    val marked = arrowRows(remember { RowMark() }, shown.map { it.sale.id }, list, onOpen = vm::toggleExpand)
                     TableHeader(saleColumns)
-                    LazyColumn {
+                    LazyColumn(state = list) {
                         items(shown, key = { it.sale.id }) { sw ->
                             SaleRow(
                                 sw,
                                 expanded = vm.expandedSaleId == sw.sale.id,
+                                marked = sw.sale.id == marked,
                                 onClick = { vm.toggleExpand(sw.sale.id) },
                                 onReturn = { item, pieces -> vm.returnItem(sw, item, pieces) },
                                 onDelete = { vm.deleteSale(sw.sale.id) },
@@ -102,6 +106,7 @@ private fun matchesSale(sw: SaleWithItems, normalizedQuery: String): Boolean =
 private fun SaleRow(
     sw: SaleWithItems,
     expanded: Boolean,
+    marked: Boolean,
     onClick: () -> Unit,
     onReturn: (SaleItem, Int) -> Unit,
     onDelete: () -> Unit,
@@ -110,7 +115,7 @@ private fun SaleRow(
     var confirmDelete by remember { mutableStateOf(false) }
     var returning by remember { mutableStateOf<SaleItem?>(null) }
     Column {
-        TableRow(height = 42.dp, selected = expanded, onClick = onClick) {
+        TableRow(height = 42.dp, selected = expanded, marked = marked, onClick = onClick) {
             TextCell(date, formatDateTime(s.dateTime))
             TextCell(customer, s.customerName ?: "—")
             TextCell(

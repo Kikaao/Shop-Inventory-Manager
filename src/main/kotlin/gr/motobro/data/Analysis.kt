@@ -61,3 +61,17 @@ fun topCustomers(sales: List<Sale>, payments: List<CustomerPayment>, names: Map<
         .sortedWith(compareByDescending<TopCustomer> { it.paidCents }.thenByDescending { it.creditCents })
         .take(limit)
 }
+
+data class Expenses(val boughtCents: Long, val paidCents: Long)
+
+private fun List<SupplierMoney>.expenses() = Expenses(sumOf { it.boughtCents }, sumOf { it.paidCents })
+
+/** Who got the most money first. */
+fun expensesBySupplier(money: List<SupplierMoney>): List<Pair<Supplier, Expenses>> = money.groupBy { it.supplier }
+    .map { (supplier, own) -> supplier to own.expenses() }
+    .sortedWith(compareByDescending<Pair<Supplier, Expenses>> { it.second.paidCents }.thenByDescending { it.second.boughtCents })
+
+/** Newest day first. */
+fun expensesByDay(money: List<SupplierMoney>): List<Pair<LocalDate, Expenses>> = money.groupBy { it.date }
+    .map { (day, own) -> day to own.expenses() }
+    .sortedByDescending { it.first }

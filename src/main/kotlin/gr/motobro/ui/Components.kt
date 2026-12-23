@@ -54,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -399,12 +401,13 @@ fun TableRow(
     height: Dp = 36.dp,
     gap: Dp = 12.dp,
     selected: Boolean = false,
+    marked: Boolean = false, // the arrows are on it
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .rowBackground(selected, marked)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = height)
             .padding(horizontal = 12.dp, vertical = 3.dp),
@@ -413,6 +416,13 @@ fun TableRow(
         content = content,
     )
     HorizontalDivider()
+}
+
+@Composable
+private fun Modifier.rowBackground(selected: Boolean, marked: Boolean): Modifier {
+    val stripe = MaterialTheme.colorScheme.primary
+    return background(if (selected || marked) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+        .drawBehind { if (marked) drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }
 }
 
 /** How many are left, in red when it's time to order. */
@@ -477,9 +487,9 @@ fun GroupRow(title: String, details: String = "", ticked: ToggleableState? = nul
 
 /** One line of the list that opens under a search field. */
 @Composable
-fun ResultRow(text: String, details: String, onClick: () -> Unit) {
+fun ResultRow(text: String, details: String, marked: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().rowBackground(selected = false, marked).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, Modifier.weight(1f))

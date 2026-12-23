@@ -3,7 +3,7 @@ package gr.motobro.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import gr.motobro.data.CustomerCharge
+import gr.motobro.data.CustomerChargeWithStatus
 import gr.motobro.data.CustomerChargeInput
 import gr.motobro.data.CustomerInput
 import gr.motobro.data.CustomerLedger
@@ -13,10 +13,12 @@ import gr.motobro.data.CustomerWithBalance
 import gr.motobro.data.InsufficientStockException
 import gr.motobro.data.InvoiceGoneException
 import gr.motobro.data.Part
+import gr.motobro.data.PaidByOthersException
 import gr.motobro.data.PartDeletedException
 import gr.motobro.data.PartInput
 import gr.motobro.data.PartRepository
 import gr.motobro.data.PartWithFitments
+import gr.motobro.data.VAT_RATE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -29,6 +31,10 @@ class CustomersViewModel(
     var allCustomers by mutableStateOf(listOf<CustomerWithBalance>())
         private set
     var query by mutableStateOf("")
+    // Here and not on the page, so it stays after an invoice is opened and closed.
+    var historyFilter by mutableStateOf(HistoryFilter.ALL)
+    var period by mutableStateOf<Period>(Period.Preset.ALL)
+    val keys = AccountKeys()
     var loading by mutableStateOf(true)
         private set
 
@@ -98,15 +104,23 @@ class CustomersViewModel(
         refresh()
     }
 
-    fun openNewInvoice() = show(InvoiceDraft(id = null, startDate = LocalDate.now()))
+    /** Starts with VAT for retail, or a price that has it inside would be charged without it. Wholesale starts without. */
+    fun openNewInvoice() {
+        val wholesale = ledger?.customer?.useWholesale ?: return
+        show(InvoiceDraft(id = null, startDate = LocalDate.now(), startVatRate = if (wholesale) 0 else VAT_RATE, selling = true))
+    }
 
-    fun open(charge: CustomerCharge) {
+    fun open(item: CustomerChargeWithStatus) {
+        val charge = item.charge
         show(
             InvoiceDraft(
                 id = charge.id,
                 startDate = charge.date,
                 startNotes = charge.notes,
                 startLines = charge.lines,
+                startVatRate = if (charge.lines.any { (it.vatRate ?: 0) > 0 }) VAT_RATE else 0,
+                selling = true,
+                startPaidCents = item.paidCents,
             ),
         )
     }
@@ -147,6 +161,7 @@ class CustomersViewModel(
                     notes = current.notes.trim(),
                     lines = current.lines.map { it.toLine() },
                     removedLineIds = current.removedLineIds,
+                    paid = current.paidInput(),
                 ),
             )
         }
@@ -168,6 +183,8 @@ class CustomersViewModel(
                 draftError = "Δεν υπάρχει αρκετό απόθεμα για «${e.partName}»: διαθέσιμα ${e.available}, χρειάζονται ${e.requested} ακόμη."
             } catch (e: InvoiceGoneException) {
                 draftError = "Οι πωλήσεις αυτού του τιμολογίου ακυρώθηκαν και δεν έχει πια είδη. Πατήστε πίσω για έξοδο ή προσθέστε νέο είδος."
+            } catch (e: PaidByOthersException) {
+                draftError = "Το τιμολόγιο καλύπτεται και από πληρωμή που δεν έγινε μόνο για αυτό. Διαγράψτε πρώτα εκείνη την πληρωμή από το Ιστορικό."
             } catch (e: PartDeletedException) {
                 draftError = "Το «${e.partName}» έχει διαγραφεί από τα ανταλλακτικά. Αφαιρέστε το από το τιμολόγιο."
             } finally {

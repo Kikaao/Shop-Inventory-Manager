@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.DropdownMenu
@@ -91,10 +92,14 @@ fun PartsScreen(vm: PartsViewModel) {
                     },
                 )
                 else -> Panel(Modifier.fillMaxWidth()) {
+                    val list = rememberLazyListState()
+                    val marked = arrowRows(remember { RowMark() }, vm.filteredParts.map { it.part.id }, list) { id ->
+                        vm.openEdit(vm.filteredParts.first { it.part.id == id })
+                    }
                     TableHeader(columns)
-                    LazyColumn {
+                    LazyColumn(state = list) {
                         items(vm.filteredParts, key = { it.part.id }) { pw ->
-                            PartRow(pw, vm.supplierOf(pw.part)?.name.orEmpty(), onClick = { vm.openEdit(pw) })
+                            PartRow(pw, vm.supplierOf(pw.part)?.name.orEmpty(), marked = pw.part.id == marked, onClick = { vm.openEdit(pw) })
                         }
                     }
                 }
@@ -158,9 +163,9 @@ internal fun Modifier.moveFocusOnEnter(onEnter: () -> Unit): Modifier = onPrevie
 }
 
 @Composable
-private fun PartRow(pw: PartWithFitments, supplierName: String, onClick: () -> Unit) {
+private fun PartRow(pw: PartWithFitments, supplierName: String, marked: Boolean, onClick: () -> Unit) {
     val p = pw.part
-    TableRow(height = 52.dp, onClick = onClick) {
+    TableRow(height = 52.dp, marked = marked, onClick = onClick) {
         Cell(name) {
             Column {
                 Text(p.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

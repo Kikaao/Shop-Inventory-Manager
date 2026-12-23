@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,9 +27,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import gr.motobro.data.DuplicateSkuException
+import gr.motobro.data.PaidChoice
 import gr.motobro.data.Part
 import gr.motobro.data.PartInput
 import gr.motobro.data.PartWithFitments
+import gr.motobro.data.VAT_RATE
 import gr.motobro.data.sameCode
 import gr.motobro.data.vatOf
 import java.sql.SQLException
@@ -44,6 +47,7 @@ fun InvoiceEditor(
     buying: Boolean,
     priceOf: (Part) -> Long,
     codeOf: (Part) -> String = { "" }, // the supplier's code, only when buying
+    priceHasVat: (Part) -> Boolean = { true }, // only when selling
     error: String?,
     onCreatePart: suspend (PartInput) -> Part,
     onSave: () -> Unit,
@@ -70,7 +74,7 @@ fun InvoiceEditor(
     }
 
     fun add(part: Part) {
-        draft.add(part, priceOf(part), codeOf(part))
+        draft.add(part, priceOf(part), codeOf(part), priceHasVat(part))
         search = ""
     }
 
@@ -88,6 +92,10 @@ fun InvoiceEditor(
         newPartName = search.trim()
         newPart = PartsViewModel.DialogState(editing = null)
     }
+
+    val mark = rememberResultMark(search)
+    // The last row is the new part.
+    val rowCount = if (search.isBlank()) 0 else results.size + 1
 
     LaunchedEffect(draft) { searchFocus.requestFocus() }
 
@@ -112,19 +120,20 @@ fun InvoiceEditor(
 
             Field(
                 search, { search = it },
-                Modifier.fillMaxWidth().focusRequester(searchFocus).moveFocusOnEnter {
-                    val first = results.firstOrNull()
-                    if (first != null) add(first.part) else if (search.isNotBlank()) openNewPart()
+                Modifier.fillMaxWidth().focusRequester(searchFocus).arrowResults(mark, rowCount) { index ->
+                    val picked = results.getOrNull(index)
+                    if (picked != null) add(picked.part) else openNewPart()
                 },
                 placeholder = "Προσθήκη είδους: κωδικός, όνομα ή μοντέλο", large = true,
             )
             if (search.isNotBlank()) {
                 Panel(Modifier.fillMaxWidth()) {
-                    results.forEach { pw ->
-                        val price = if (buying) "${formatCents(pw.part.fullCostCents)} με ΦΠΑ" else formatCents(priceOf(pw.part))
-                        ResultRow(pw.part.name, "απόθεμα: ${pw.part.quantity}  ·  $price") { add(pw.part) }
+                    results.forEachIndexed { index, pw ->
+                        val shown = if (buying) pw.part.fullCostCents else priceOf(pw.part)
+                        val price = formatCents(shown) + (if (priceHasVat(pw.part)) " με ΦΠΑ" else " χωρίς ΦΠΑ")
+                        ResultRow(pw.part.name, "απόθεμα: ${pw.part.quantity}  ·  $price", marked = index == mark.index) { add(pw.part) }
                     }
-                    ResultRow("+ Νέο ανταλλακτικό «${search.trim()}»", "", onClick = ::openNewPart)
+                    ResultRow("+ Νέο ανταλλακτικό «${search.trim()}»", "", marked = mark.index == results.size, onClick = ::openNewPart)
                 }
             }
 
@@ -136,7 +145,9 @@ fun InvoiceEditor(
                     draft.lines.forEachIndexed { index, line ->
                         key(line) {
                             InvoiceLineRow(
-                                index, line, columns, draft.vatRate,
+                                index, line, columns,
+                                // When selling, the line has its VAT inside already.
+                                invoiceVatRate = if (buying) draft.vatRate else 0,
                                 onDone = { searchFocus.requestFocus() },
                                 onRemove = { draft.remove(line) },
                             )
@@ -146,18 +157,22 @@ fun InvoiceEditor(
             }
 
             Panel(Modifier.fillMaxWidth()) {
+                PaidRow(draft, buying)
+                HorizontalDivider()
                 Row(
                     Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    if (buying) CheckRow("Προσθήκη ΦΠΑ", draft.vatRate > 0, draft::setVat)
+                    CheckRow("Προσθήκη ΦΠΑ", draft.vatRate > 0, { on ->
+                        draft.setVat(on) { partId -> parts.firstOrNull { it.part.id == partId }?.part?.vatRate ?: VAT_RATE }
+                    })
                     Spacer(Modifier.weight(1f))
                     if (draft.vatRate > 0) {
                         Text("Καθαρή αξία ${formatCents(draft.netCents)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("ΦΠΑ ${formatCents(draft.vatCents)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text("Σύνολο ${formatCents(draft.netCents + draft.vatCents)}", style = MaterialTheme.typography.titleLarge)
+                    Text("Σύνολο ${formatCents(draft.totalCents)}", style = MaterialTheme.typography.titleLarge)
                 }
             }
         }
@@ -213,6 +228,31 @@ fun InvoiceEditor(
 
     if (confirmDelete) {
         DeleteInvoiceDialog(buying, onConfirm = { confirmDelete = false; onDelete() }, onDismiss = { confirmDelete = false })
+    }
+}
+
+/** Paid, not paid or a part of it, so the payment doesn't need a second step. */
+@Composable
+private fun PaidRow(draft: InvoiceDraft, buying: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PlainButton("Απλήρωτο", { draft.pickedPaid = PaidChoice.UNPAID }, selected = draft.paidChoice == PaidChoice.UNPAID)
+        PlainButton("Πληρωμένο", { draft.pickedPaid = PaidChoice.PAID }, selected = draft.paidChoice == PaidChoice.PAID)
+        PlainButton("Μέρος", { draft.pickedPaid = PaidChoice.PARTIAL }, selected = draft.paidChoice == PaidChoice.PARTIAL)
+        if (draft.paidChoice == PaidChoice.PARTIAL) {
+            Field(draft.paidText, draft::typePaid, Modifier.width(110.dp), placeholder = "Ποσό €", name = "Ποσό που πληρώθηκε", alignEnd = true)
+        }
+        // Only for money that comes in now, the older payments already know how they were made.
+        if (!buying && draft.pickedPaid != null && draft.pickedPaid != PaidChoice.UNPAID) {
+            Spacer(Modifier.width(10.dp))
+            PlainButton("Μετρητά", { draft.byCard = false }, selected = !draft.byCard)
+            PlainButton("Κάρτα", { draft.byCard = true }, selected = draft.byCard)
+        }
+        Spacer(Modifier.weight(1f))
+        if (draft.paidChoice == PaidChoice.PARTIAL) Text("Μένουν ${formatCents(draft.leftCents)}", color = MaterialTheme.colorScheme.tertiary)
     }
 }
 

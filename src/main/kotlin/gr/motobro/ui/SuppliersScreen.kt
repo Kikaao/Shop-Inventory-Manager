@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +53,12 @@ fun SuppliersScreen(vm: SuppliersViewModel) {
         return
     }
 
+    val names = rememberLazyListState()
+    val marked = arrowRows(
+        vm.keys.name, vm.filteredSuppliers.map { it.supplier.id }, names,
+        active = !vm.keys.inHistory,
+        onOpen = { vm.selectSupplier(it); vm.keys.inHistory = true },
+    )
     AccountPage(
         title = "Προμηθευτές",
         search = vm.query,
@@ -66,14 +73,19 @@ fun SuppliersScreen(vm: SuppliersViewModel) {
                     Modifier.padding(12.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> LazyColumn {
+                else -> LazyColumn(state = names) {
                     items(vm.filteredSuppliers, key = { it.supplier.id }) {
                         AccountRow(
                             it.supplier.name,
                             it.supplier.phone,
                             it.owedCents,
                             selected = it.supplier.id == vm.selectedSupplierId,
-                            onClick = { vm.selectSupplier(it.supplier.id) },
+                            marked = it.supplier.id == marked,
+                            onClick = {
+                                vm.selectSupplier(it.supplier.id)
+                                vm.keys.name.id = it.supplier.id
+                                vm.keys.inHistory = false
+                            },
                         )
                     }
                 }
@@ -103,17 +115,36 @@ fun SuppliersScreen(vm: SuppliersViewModel) {
     }
 }
 
-private sealed class LedgerEntry(val date: LocalDate) {
-    class InvoiceEntry(val item: SupplierInvoiceWithStatus) : LedgerEntry(item.invoice.invoiceDate)
-    class PaymentEntry(val item: SupplierPayment) : LedgerEntry(item.date)
+private sealed class LedgerEntry(val date: LocalDate, val key: String) {
+    class InvoiceEntry(val item: SupplierInvoiceWithStatus) : LedgerEntry(item.invoice.invoiceDate, "inv-${item.invoice.id}")
+    class PaymentEntry(val item: SupplierPayment) : LedgerEntry(item.date, "pay-${item.id}")
 }
 
 @Composable
 private fun SupplierLedgerView(ledger: gr.motobro.data.SupplierLedger, vm: SuppliersViewModel) {
     var entryToDelete by remember { mutableStateOf<LedgerEntry?>(null) }
 
-    val entries = (ledger.invoices.map { LedgerEntry.InvoiceEntry(it) } + ledger.payments.map { LedgerEntry.PaymentEntry(it) })
+    val invoices = ledger.invoices.filter { it.invoice.invoiceDate in vm.period }
+    val payments = ledger.payments.filter { it.date in vm.period }
+    val entries = (invoices.map { LedgerEntry.InvoiceEntry(it) } + payments.map { LedgerEntry.PaymentEntry(it) })
+        .filter {
+            when (vm.historyFilter) {
+                HistoryFilter.ALL -> true
+                HistoryFilter.INVOICES -> it is LedgerEntry.InvoiceEntry
+                HistoryFilter.PAYMENTS -> it is LedgerEntry.PaymentEntry
+            }
+        }
         .sortedByDescending { it.date }
+
+    val list = rememberLazyListState()
+    val marked = arrowRows(
+        vm.keys.entry, entries.map { it.key }, list,
+        // The old history stays for a moment when another name is opened.
+        active = vm.keys.inHistory && ledger.supplier.id == vm.selectedSupplierId,
+        startAtFirst = true,
+        onBack = { vm.keys.inHistory = false },
+        onOpen = { key -> (entries.first { it.key == key } as? LedgerEntry.InvoiceEntry)?.let { vm.open(it.item) } },
+    )
 
     AccountView(
         name = ledger.supplier.name,
@@ -124,21 +155,29 @@ private fun SupplierLedgerView(ledger: gr.motobro.data.SupplierLedger, vm: Suppl
         onNewInvoice = { vm.openNewInvoice() },
         onPayment = vm::openNewPayment,
         onEdit = { vm.openEditSupplier(SupplierWithBalance(ledger.supplier, ledger.owedCents)) },
+        filter = vm.historyFilter,
+        onFilter = { vm.historyFilter = it },
         isEmpty = entries.isEmpty(),
+        emptyText = if (vm.period == Period.Preset.ALL) vm.historyFilter.empty else "Δεν βρέθηκε τίποτα σε αυτό το διάστημα.",
+        summary = {
+            PeriodTotals(
+                vm.period,
+                onPeriod = { vm.period = it },
+                boughtCents = invoices.sumOf { it.invoice.amountCents },
+                paidCents = payments.sumOf { it.amountCents },
+            )
+        },
+        historyState = list,
     ) {
-        items(entries, key = { entry ->
+        items(entries, key = { it.key }) { entry ->
             when (entry) {
-                is LedgerEntry.InvoiceEntry -> "inv-${entry.item.invoice.id}"
-                is LedgerEntry.PaymentEntry -> "pay-${entry.item.id}"
-            }
-        }) { entry ->
-            when (entry) {
-                is LedgerEntry.InvoiceEntry -> InvoiceRow(entry.item, onOpen = { vm.open(entry.item.invoice) }, onDelete = { entryToDelete = entry })
+                is LedgerEntry.InvoiceEntry -> InvoiceRow(entry.item, marked = entry.key == marked, onOpen = { vm.open(entry.item) }, onDelete = { entryToDelete = entry })
                 is LedgerEntry.PaymentEntry -> HistoryPaymentRow(
                     entry.date,
                     "Πληρωμή",
                     joinDetails(paidForText(ledger.paidDates[entry.item.id].orEmpty()), entry.item.notes),
                     entry.item.amountCents,
+                    marked = entry.key == marked,
                     onDelete = { entryToDelete = entry },
                 )
             }
@@ -165,7 +204,7 @@ private fun SupplierLedgerView(ledger: gr.motobro.data.SupplierLedger, vm: Suppl
 }
 
 @Composable
-private fun InvoiceRow(item: SupplierInvoiceWithStatus, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun InvoiceRow(item: SupplierInvoiceWithStatus, marked: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
     val inv = item.invoice
     val (status, color) = when (item.status) {
         InvoiceStatus.PAID -> "Πληρωμένο" to LocalExtraColors.current.ok
@@ -183,6 +222,7 @@ private fun InvoiceRow(item: SupplierInvoiceWithStatus, onOpen: () -> Unit, onDe
         status,
         color,
         inv.amountCents,
+        marked,
         onOpen,
         onDelete,
     )

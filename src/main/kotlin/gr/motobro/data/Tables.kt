@@ -76,12 +76,13 @@ abstract class InvoiceLineTable(tableName: String) : LongIdTable(tableName) {
     val name = varchar("name", 200)
     val quantity = integer("quantity")
     val unitPriceCents = long("unit_price_cents")
+    // Supplier: the VAT that goes on top of the price, null on old lines that follow the rate of their invoice.
+    // Customer: the VAT that is inside the price, 0 = sold without it, null on old lines that follow their sale.
+    val vatRate = integer("vat_rate").nullable()
 }
 
 object SupplierInvoiceLines : InvoiceLineTable("supplier_invoice_lines") {
     val invoiceId = reference("invoice_id", SupplierInvoices, onDelete = ReferenceOption.CASCADE)
-    // Null on old lines, they follow the rate of their invoice.
-    val vatRate = integer("vat_rate").nullable()
     // The code the supplier uses for this part, to say on the phone.
     val supplierCode = varchar("supplier_code", 64).default("")
 }
@@ -105,7 +106,7 @@ object Customers : LongIdTable("customers") {
     val isDeleted = bool("is_deleted").default(false)
 }
 
-// The customer's invoice for one day. saleId is only used by old data, now each line knows its sale.
+// An invoice of the customer. saleId is only used by old data, now each line knows its sale.
 object CustomerCharges : LongIdTable("customer_charges") {
     val customerId = reference("customer_id", Customers)
     val saleId = reference("sale_id", Sales).nullable()
