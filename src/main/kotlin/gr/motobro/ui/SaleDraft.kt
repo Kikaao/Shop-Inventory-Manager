@@ -47,6 +47,14 @@ class SaleLineState(private val draft: SaleDraft, part: Part, wholesale: Boolean
         get() = (unitPriceCents ?: 0L) * (qty.toIntOrNull() ?: 0)
     val netCents: Long get() = withoutVat(lineTotalCents, vatRate ?: 0)
 
+    /** What the pieces cost us without VAT, like in the profit. Null when nobody has written a buying price. */
+    val netCostCents: Long?
+        get() {
+            if (unitCostCents == 0L) return null
+            val cost = unitCostCents * (qty.toIntOrNull() ?: 0)
+            return withoutVat(cost + vatOf(cost, costVatRate ?: 0), costVatRate ?: partRate)
+        }
+
     /** Follows the customer's prices, but keeps a price that was typed by hand. */
     fun suggestPrice(wholesale: Boolean) {
         val before = suggested
@@ -100,6 +108,14 @@ class SaleDraft {
     /** The discount of each line. */
     fun discounts(): List<Long> = shareDiscount(discountCents, lines.map { it.netCents })
     val pieces: Int get() = lines.sumOf { it.qty.toIntOrNull() ?: 0 }
+
+    /** How much the shop loses because of the discount, 0 when it doesn't. Items with an unknown cost don't count. */
+    val lossCents: Long
+        get() {
+            if (discountCents == 0L) return 0
+            val profit = lines.zip(discounts()).sumOf { (line, discount) -> line.netCostCents?.let { line.netCents - discount - it } ?: 0L }
+            return (-profit).coerceAtLeast(0)
+        }
 
     fun pickVat(on: Boolean) {
         plusVat = on

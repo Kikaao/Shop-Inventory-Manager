@@ -114,8 +114,11 @@ internal fun NewSalePage(
         )
     }
 
-    fun checkDate() {
-        doubts = listOfNotNull(dateWarning(parseDate(draft.date)!!))
+    fun checkDoubts() {
+        doubts = listOfNotNull(
+            dateWarning(parseDate(draft.date)!!),
+            if (draft.lossCents > 0) "Με αυτή την έκπτωση πουλάτε κάτω από το κόστος. Η ζημιά είναι ${formatCents(draft.lossCents)}." else null,
+        )
         if (doubts.isEmpty()) submit()
     }
 
@@ -124,7 +127,7 @@ internal fun NewSalePage(
         else validateSale(draft, available, hasCustomer = selectedCustomer != null)
         if (localError == null) {
             freeLines = lines.filter { parseEuroToCents(it.price) == 0L }.map { it.name }
-            if (freeLines.isEmpty()) checkDate()
+            if (freeLines.isEmpty()) checkDoubts()
         }
     }
 
@@ -255,7 +258,7 @@ internal fun NewSalePage(
     }
 
     if (freeLines.isNotEmpty()) {
-        FreeLinesDialog(freeLines, onConfirm = { freeLines = emptyList(); checkDate() }, onDismiss = { freeLines = emptyList() })
+        FreeLinesDialog(freeLines, onConfirm = { freeLines = emptyList(); checkDoubts() }, onDismiss = { freeLines = emptyList() })
     }
     if (doubts.isNotEmpty()) {
         AreYouSureDialog(doubts, onConfirm = { doubts = emptyList(); submit() }, onDismiss = { doubts = emptyList() })
