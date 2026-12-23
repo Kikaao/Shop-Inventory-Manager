@@ -188,7 +188,7 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
         customersVm.refresh()
         salesVm.refresh()
         backupVm.load()
-        backupVm.autoBackupOnStartup()
+        backupVm.keepBackingUp()
     }
 
     AppTheme(darkMode) {

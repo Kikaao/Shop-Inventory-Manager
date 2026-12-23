@@ -60,9 +60,9 @@ fun BackupScreen(vm: BackupViewModel) {
             Panel(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                 PanelTitle("Αυτόματο αντίγραφο")
                 Column(Modifier.padding(12.dp)) {
-                    CheckRow("Δημιουργία αντιγράφου κάθε φορά που ανοίγει η εφαρμογή", vm.autoBackup, vm::setAutoBackup)
+                    CheckRow("Δημιουργία αντιγράφου όταν ανοίγει η εφαρμογή και μετά κάθε μία ώρα", vm.autoBackup, vm::setAutoBackup)
                     Text(
-                        "Πηγαίνει στον παραπάνω φάκελο. Κρατιέται ένα για κάθε ημέρα, για τις ${Backup.KEEP_AUTO} τελευταίες.",
+                        "Πηγαίνει στον παραπάνω φάκελο. Κρατιέται το πιο πρόσφατο κάθε ημέρας, για τις ${Backup.KEEP_AUTO} τελευταίες.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -7,9 +7,12 @@ import gr.motobro.data.Backup
 import gr.motobro.data.ErrorLog
 import gr.motobro.data.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDateTime
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 
 class BackupViewModel(
     private val settings: SettingsRepository,
@@ -69,16 +72,30 @@ class BackupViewModel(
         settings.set(SettingsRepository.AUTO_BACKUP, if (enabled) "1" else "0")
     }
 
-    /** Called once at startup: if auto-backup is on, back up silently. */
-    fun autoBackupOnStartup() = scope.launch {
+    /** Called once at startup. The app often stays open all day, so one backup at the start isn't enough. */
+    fun keepBackingUp(every: Duration = 1.hours) = scope.launch {
+        while (true) {
+            // On its own, so one that fails doesn't stop the next ones.
+            autoBackup()
+            delay(every)
+        }
+    }
+
+    private fun autoBackup() = scope.launch {
         if (autoBackupOn()) {
             val folder = backupFolder()
             try {
                 Backup.autoBackupTo(File(folder))
                 settings.set(SettingsRepository.LAST_BACKUP, formatDateTime(LocalDateTime.now()))
+                // The USB is back, so the old warning isn't true anymore.
+                if (autoBackupFailed) {
+                    autoBackupFailed = false
+                    isError = false
+                    status = null
+                }
             } catch (e: Exception) {
                 ErrorLog.write(e)
-                // A missing USB drive shouldn't block startup, but the owner must know there's no new backup.
+                // A missing USB drive shouldn't block the work, but the owner must know there's no new backup.
                 autoBackupFailed = true
                 isError = true
                 status = "Το αυτόματο αντίγραφο απέτυχε. Ελέγξτε ότι ο φάκελος ή το USB είναι διαθέσιμο: $folder"
