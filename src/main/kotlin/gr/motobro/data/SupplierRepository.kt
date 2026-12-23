@@ -105,8 +105,19 @@ class SupplierRepository {
     /** Also of the deleted suppliers, that money was spent too. */
     suspend fun listMoney(): List<SupplierMoney> = Db.tx {
         val suppliers = Suppliers.selectAll().map { it.toSupplier() }.associateBy { it.id }
-        val invoices = SupplierInvoices.selectAll().map {
-            SupplierMoney(suppliers.getValue(it[SupplierInvoices.supplierId].value), it[SupplierInvoices.invoiceDate], it[SupplierInvoices.amountCents], 0)
+        val linesByInvoice = SupplierInvoiceLines.selectAll()
+            .groupBy({ it[SupplierInvoiceLines.invoiceId] }, { it.toInvoiceLine(SupplierInvoiceLines) })
+        val invoices = SupplierInvoices.selectAll().map { row ->
+            val supplier = suppliers.getValue(row[SupplierInvoices.supplierId].value)
+            val lines = linesByInvoice[row[SupplierInvoices.id]].orEmpty()
+            SupplierMoney(
+                supplier,
+                row[SupplierInvoices.invoiceDate],
+                boughtCents = row[SupplierInvoices.amountCents],
+                paidCents = 0,
+                vatCents = invoiceVat(lines.map { it.vatRate to it.totalCents }, row[SupplierInvoices.vatRate]),
+                expenseCents = if (supplier.isExpense) lines.filter { it.partId == null }.sumOf { it.totalCents } else 0,
+            )
         }
         val payments = SupplierPayments.selectAll().map {
             SupplierMoney(suppliers.getValue(it[SupplierPayments.supplierId].value), it[SupplierPayments.date], 0, it[SupplierPayments.amountCents])
@@ -119,6 +130,7 @@ class SupplierRepository {
             it[name] = input.name
             it[phone] = input.phone
             it[notes] = input.notes
+            it[isExpense] = input.isExpense
         }.value
     }
 
@@ -127,6 +139,7 @@ class SupplierRepository {
             it[name] = input.name
             it[phone] = input.phone
             it[notes] = input.notes
+            it[isExpense] = input.isExpense
         }
     }
 
@@ -265,6 +278,7 @@ class SupplierRepository {
         name = this[Suppliers.name],
         phone = this[Suppliers.phone],
         notes = this[Suppliers.notes],
+        isExpense = this[Suppliers.isExpense],
     )
 
     private fun ResultRow.toInvoice(lines: List<InvoiceLine>) = SupplierInvoice(

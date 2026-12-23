@@ -42,11 +42,13 @@ import gr.motobro.data.expensesByDay
 import gr.motobro.data.expensesBySupplier
 import gr.motobro.data.mostSold
 import gr.motobro.data.profitOf
+import gr.motobro.data.salesVat
 import gr.motobro.data.topCustomers
 import gr.motobro.data.totalsByDay
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 
 private const val SHOWN_PARTS = 10
 private const val SHOWN_TOP_CUSTOMERS = 10
@@ -66,15 +68,20 @@ fun AnalysisScreen(vm: AnalysisViewModel) {
     val bestOfDay = remember(itemsByDay, vm.costs) { itemsByDay.mapValues { (_, items) -> mostSold(items, vm.costs, 1).firstOrNull() } }
     val profitByDay = remember(itemsByDay, vm.costs) { itemsByDay.mapValues { (_, items) -> profitOf(items, vm.costs) } }
     val profit = profitByDay.values.fold(Profit()) { sum, day -> sum + day }
+    val soldVat = remember(sales) { salesVat(sales.flatMap { it.items }) }
     val parts = remember(sales, vm.costs) { mostSold(sales.flatMap { it.items }, vm.costs, SHOWN_PARTS) }
     val customers = remember(sales, payments, vm.customerNames) {
         topCustomers(sales.map { it.sale }, payments, vm.customerNames, SHOWN_TOP_CUSTOMERS)
     }
     val supplierMoney = remember(vm.supplierMoney, vm.period) { vm.supplierMoney.filter { it.date in vm.period } }
+    val shopExpenses = supplierMoney.sumOf { it.expenseCents }
+    val vatToPay = soldVat - supplierMoney.sumOf { it.vatCents }
     var explainProfit by remember { mutableStateOf(false) }
+    var explainVat by remember { mutableStateOf(false) }
     val total = days.fold(Totals()) { sum, (_, day) -> sum + day }
 
-    if (explainProfit) ProfitDialog(total.sales, profit, onClose = { explainProfit = false })
+    if (explainProfit) ProfitDialog(total.sales, profit, shopExpenses, onClose = { explainProfit = false })
+    if (explainVat) VatDialog(soldVat, supplierMoney, onClose = { explainVat = false })
 
     Column(Modifier.fillMaxSize()) {
         PageBar("Ανάλυση")
@@ -96,7 +103,13 @@ fun AnalysisScreen(vm: AnalysisViewModel) {
                     TotalCard("Μπήκαν", total.moneyIn, "Μετρητά, κάρτα και\nπληρωμές πελατών")
                     TotalCard("Έξοδα", supplierMoney.sumOf { it.paidCents }, "Όσα πληρώθηκαν\nσε προμηθευτές")
                     TotalCard("Επί πιστώσει", total.creditSales, "Όσα πουλήθηκαν με\nπίστωση σε πελάτες")
-                    TotalCard("Κέρδος", profit.profitCents, "Από τα ανταλλακτικά", onExplain = { explainProfit = true })
+                    TotalCard(
+                        if (vatToPay < 0) "ΦΠΑ υπέρ σας" else "ΦΠΑ για πληρωμή",
+                        abs(vatToPay),
+                        if (vatToPay < 0) "Σας το χρωστάει το κράτος" else "Το χρωστάτε στο κράτος",
+                        onExplain = { explainVat = true },
+                    )
+                    TotalCard("Κέρδος", profit.profitCents - shopExpenses, "Μετά τα έξοδα μαγαζιού", onExplain = { explainProfit = true })
                 }
             }
             if (profit.unknown.isNotEmpty()) {
@@ -156,7 +169,7 @@ fun AnalysisScreen(vm: AnalysisViewModel) {
 
 /** The steps from the sales to the profit, as it can't be found from the other numbers of the page. */
 @Composable
-private fun ProfitDialog(salesCents: Long, profit: Profit, onClose: () -> Unit) {
+private fun ProfitDialog(salesCents: Long, profit: Profit, shopExpenses: Long, onClose: () -> Unit) {
     Popup(
         "Πώς βγαίνει το κέρδος",
         onClose,
@@ -168,11 +181,37 @@ private fun ProfitDialog(salesCents: Long, profit: Profit, onClose: () -> Unit) 
         if (notCounted != 0L) ProfitStep("Ανταλλακτικά χωρίς τιμή αγοράς", "− " + formatCents(notCounted))
         ProfitStep("ΦΠΑ", "− " + formatCents(profit.soldCents - profit.soldNetCents))
         ProfitStep("Τι κόστισαν, χωρίς ΦΠΑ", "− " + formatCents(profit.soldNetCents - profit.profitCents))
+        ProfitStep("Έξοδα μαγαζιού, χωρίς ΦΠΑ", "− " + formatCents(shopExpenses))
         HorizontalDivider()
-        ProfitStep("Κέρδος", formatCents(profit.profitCents), bold = true)
+        ProfitStep("Κέρδος", formatCents(profit.profitCents - shopExpenses), bold = true)
         Text(
             "Το κόστος μετράει όταν πουληθεί το ανταλλακτικό, όχι όταν πληρωθεί ο προμηθευτής. " +
-                "Ενοίκιο, ρεύμα και μισθοί δεν έχουν αφαιρεθεί.",
+                "Τα έξοδα μαγαζιού (ΔΕΗ, νερό, ενοίκιο) μετράνε την ημέρα του τιμολογίου τους, όσα έχουν γραφτεί στους Προμηθευτές.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The VAT of what was sold minus the VAT of what was bought in the same days. */
+@Composable
+private fun VatDialog(soldVat: Long, supplierMoney: List<SupplierMoney>, onClose: () -> Unit) {
+    val (expenses, parts) = supplierMoney.partition { it.supplier.isExpense }
+    val toPay = soldVat - supplierMoney.sumOf { it.vatCents }
+    Popup(
+        "Πώς βγαίνει το ΦΠΑ",
+        onClose,
+        closeOnClickOutside = true,
+        actions = { MainButton("Εντάξει", onClose) },
+    ) {
+        ProfitStep("ΦΠΑ από πωλήσεις", formatCents(soldVat))
+        ProfitStep("ΦΠΑ από αγορές ανταλλακτικών", "− " + formatCents(parts.sumOf { it.vatCents }))
+        ProfitStep("ΦΠΑ από έξοδα μαγαζιού", "− " + formatCents(expenses.sumOf { it.vatCents }))
+        HorizontalDivider()
+        ProfitStep(if (toPay < 0) "Σας χρωστάει το κράτος" else "Για πληρωμή στο κράτος", formatCents(abs(toPay)), bold = true)
+        Text(
+            "Κάθε τιμολόγιο μετράει στην ημερομηνία του, ακόμη κι αν δεν έχει πληρωθεί. Όσα γράφτηκαν χωρίς «Προσθήκη ΦΠΑ» μετράνε με 0. " +
+                "Το ποσό είναι ενδεικτικό, το τελικό το βγάζει ο λογιστής.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -322,7 +361,8 @@ private val dayColumns = listOf(
     TableColumn("Μπήκαν", weight = 1f, end = true),
     TableColumn("Πίστωση", weight = 1f, end = true),
     TableColumn("Πωλήσεις", weight = 1f, end = true),
-    TableColumn("Κέρδος", weight = 1f, end = true),
+    // Without the shop expenses, a rent would make one day look very bad.
+    TableColumn("Μικτό κέρδος", weight = 1.2f, end = true),
 )
 
 private fun suppliersWithTotal(money: List<SupplierMoney>): List<Pair<String, Expenses>> =

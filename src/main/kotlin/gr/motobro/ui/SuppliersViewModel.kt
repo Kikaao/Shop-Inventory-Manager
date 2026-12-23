@@ -17,6 +17,7 @@ import gr.motobro.data.SupplierLedger
 import gr.motobro.data.SupplierPaymentInput
 import gr.motobro.data.SupplierRepository
 import gr.motobro.data.SupplierWithBalance
+import gr.motobro.data.VAT_RATE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -126,7 +127,8 @@ class SuppliersViewModel(
         val fresh = repo.getLedger(supplierId)
         ledger = fresh
         // Most suppliers write their prices the same way every time, so the VAT starts like the last invoice.
-        return InvoiceDraft(id = null, startDate = LocalDate.now(), startVatRate = fresh.invoices.firstOrNull()?.invoice?.vatRate ?: 0)
+        val firstRate = if (fresh.supplier.isExpense) VAT_RATE else 0
+        return InvoiceDraft(id = null, startDate = LocalDate.now(), startVatRate = fresh.invoices.firstOrNull()?.invoice?.vatRate ?: firstRate)
     }
 
     fun open(item: SupplierInvoiceWithStatus) {

@@ -101,7 +101,7 @@ class PartsViewModel(
     fun refresh() = scope.launch {
         allParts = repo.listActive()
         offersByPart = supplierRepo.offersByPart()
-        suppliers = supplierRepo.listActiveWithBalance().map { it.supplier }
+        suppliers = supplierRepo.listActiveWithBalance().map { it.supplier }.filter { !it.isExpense }
         // The filter's button is gone with its last part, so nobody could turn it off.
         if (categoryFilter !in categories) categoryFilter = null
         loading = false

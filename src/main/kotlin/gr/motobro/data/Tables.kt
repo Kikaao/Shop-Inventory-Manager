@@ -56,6 +56,8 @@ object Suppliers : LongIdTable("suppliers") {
     val name = varchar("name", 200)
     val phone = varchar("phone", 40).default("")
     val notes = text("notes").default("")
+    // Electricity, water, rent: its invoices have no parts and come out of the profit.
+    val isExpense = bool("is_expense").default(false)
     val isDeleted = bool("is_deleted").default(false)
 }
 

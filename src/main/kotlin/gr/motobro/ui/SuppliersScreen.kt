@@ -45,6 +45,9 @@ fun SuppliersScreen(vm: SuppliersViewModel) {
             priceOf = { it.costForInvoice(plusVat = draft.vatRate > 0) },
             codeOf = { vm.supplierCodes[it.id] ?: "" },
             error = vm.draftError,
+            // An old invoice with parts opens as usual, even if the supplier was changed to expenses.
+            expense = owner.isExpense && draft.lines.none { it.hasPart },
+            pastExpenses = vm.ledger?.invoices.orEmpty().flatMap { it.invoice.lines }.filter { it.partId == null },
             onCreatePart = vm::createPart,
             onSave = vm::saveDraft,
             onDelete = { draft.id?.let(vm::deleteInvoice) },
@@ -148,7 +151,7 @@ private fun SupplierLedgerView(ledger: gr.motobro.data.SupplierLedger, vm: Suppl
 
     AccountView(
         name = ledger.supplier.name,
-        details = ledger.supplier.phone,
+        details = joinDetails(ledger.supplier.phone, if (ledger.supplier.isExpense) "έξοδα μαγαζιού" else ""),
         owedCents = ledger.owedCents,
         prepaidLabel = "Προπληρωμένο υπόλοιπο",
         error = vm.draftError,
@@ -188,6 +191,7 @@ private fun SupplierLedgerView(ledger: gr.motobro.data.SupplierLedger, vm: Suppl
         if (entry is LedgerEntry.InvoiceEntry) {
             DeleteInvoiceDialog(
                 buying = true,
+                expense = ledger.supplier.isExpense && entry.item.invoice.lines.none { it.partId != null },
                 onConfirm = { vm.deleteInvoice(entry.item.invoice.id); entryToDelete = null },
                 onDismiss = { entryToDelete = null },
             )
@@ -217,7 +221,7 @@ private fun InvoiceRow(item: SupplierInvoiceWithStatus, marked: Boolean, onOpen:
         joinDetails(
             inv.dueDate?.let { "Λήξη ${formatDate(it)}" }.orEmpty(),
             inv.notes,
-            inv.lines.joinToString(", ") { "${it.quantity} × ${it.name}" },
+            inv.lines.joinToString(", ") { if (it.partId == null && it.quantity == 1) it.name else "${it.quantity} × ${it.name}" },
         ),
         status,
         color,
@@ -240,12 +244,13 @@ private fun SupplierDialog(
     var name by rememberSaveable { mutableStateOf(editing?.supplier?.name ?: "") }
     var phone by rememberSaveable { mutableStateOf(editing?.supplier?.phone ?: "") }
     var notes by rememberSaveable { mutableStateOf(editing?.supplier?.notes ?: "") }
+    var isExpense by rememberSaveable { mutableStateOf(editing?.supplier?.isExpense ?: false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     var doubts by remember { mutableStateOf(listOf<String>()) }
 
-    fun submit() = onSave(SupplierInput(name.trim(), phone.trim(), notes.trim()))
+    fun submit() = onSave(SupplierInput(name.trim(), phone.trim(), notes.trim(), isExpense))
 
     fun check() {
         error = if (name.isBlank()) "Συμπληρώστε το όνομα."
@@ -273,6 +278,12 @@ private fun SupplierDialog(
         Field(name, { name = it }, label = "Όνομα")
         Field(phone, { phone = it }, label = "Τηλέφωνο (προαιρετικό)")
         Field(notes, { notes = it }, label = "Σημειώσεις (προαιρετικό)", minLines = 2)
+        LabeledBox("Τι έχουν τα τιμολόγιά του") {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                PlainButton("Ανταλλακτικά", { isExpense = false }, Modifier.weight(1f), selected = !isExpense)
+                PlainButton("Έξοδα (ΔΕΗ, νερό)", { isExpense = true }, Modifier.weight(1f), selected = isExpense)
+            }
+        }
         error?.let { ErrorText(it) }
     }
 

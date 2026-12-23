@@ -15,7 +15,7 @@ It was made for a motorcycle spare parts shop, to replace an old Windows XP prog
 | **Προμηθευτές** (Suppliers) | Invoices, payments and what you owe |
 | **Πελάτες** (Customers) | Invoices, payments and what they owe you, with retail or wholesale prices per customer |
 | **Πωλήσεις** (Sales) | Every sale: cash, card or on credit. Returns and cancellations put the items back in stock |
-| **Ανάλυση** (Analysis) | Takings and profit per day, money paid to suppliers, best selling parts and best paying customers |
+| **Ανάλυση** (Analysis) | Takings and profit per day, money paid to suppliers, VAT to pay, best selling parts and best paying customers |
 | **Αντίγραφο** (Backup) | Automatic daily backup, and backups by hand to a folder or USB |
 
 Everything is connected. One purchase on a customer's invoice changes the stock, the customer's debt and the sales together.

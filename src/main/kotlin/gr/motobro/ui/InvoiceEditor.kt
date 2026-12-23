@@ -27,12 +27,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import gr.motobro.data.DuplicateSkuException
+import gr.motobro.data.InvoiceLine
 import gr.motobro.data.PaidChoice
 import gr.motobro.data.Part
 import gr.motobro.data.PartInput
 import gr.motobro.data.PartWithFitments
 import gr.motobro.data.VAT_RATE
 import gr.motobro.data.sameCode
+import gr.motobro.data.sameName
 import gr.motobro.data.vatOf
 import java.sql.SQLException
 import java.time.LocalDate
@@ -48,6 +50,8 @@ fun InvoiceEditor(
     priceOf: (Part) -> Long,
     codeOf: (Part) -> String = { "" }, // the supplier's code, only when buying
     priceHasVat: (Part) -> Boolean = { true }, // only when selling
+    expense: Boolean = false, // electricity, water, rent: names and amounts, no parts
+    pastExpenses: List<InvoiceLine> = emptyList(), // from the older invoices, newest first
     error: String?,
     onCreatePart: suspend (PartInput) -> Part,
     onSave: () -> Unit,
@@ -78,6 +82,13 @@ fun InvoiceEditor(
         search = ""
     }
 
+    fun addExpense(name: String) {
+        // The same bill has the same VAT every time.
+        val before = pastExpenses.firstOrNull { sameName(it.name, name) }
+        draft.addExpense(name, before?.vatRate ?: VAT_RATE)
+        search = ""
+    }
+
     fun checkDates() {
         doubts = if (draft.problem() == null) draft.doubts() else emptyList()
         if (doubts.isEmpty()) onSave()
@@ -93,9 +104,16 @@ fun InvoiceEditor(
         newPart = PartsViewModel.DialogState(editing = null)
     }
 
+    // What was typed goes first, so Enter never adds something else.
+    val expenseNames = if (!expense || search.isBlank()) emptyList() else {
+        val query = normalizeForSearch(search)
+        val typed = pastExpenses.firstOrNull { sameName(it.name, search) }?.name ?: search.trim().take(200)
+        (listOf(typed) + pastExpenses.map { it.name }.filter { matchesQuery(normalizeForSearch(it), query) }).distinctBy(::normalizeForSearch).take(6)
+    }
+
     val mark = rememberResultMark(search)
     // The last row is the new part.
-    val rowCount = if (search.isBlank()) 0 else results.size + 1
+    val rowCount = if (search.isBlank()) 0 else if (expense) expenseNames.size else results.size + 1
 
     LaunchedEffect(draft) { searchFocus.requestFocus() }
 
@@ -122,11 +140,15 @@ fun InvoiceEditor(
                 search, { search = it },
                 Modifier.fillMaxWidth().focusRequester(searchFocus).arrowResults(mark, rowCount) { index ->
                     val picked = results.getOrNull(index)
-                    if (picked != null) add(picked.part) else openNewPart()
+                    if (expense) addExpense(expenseNames[index]) else if (picked != null) add(picked.part) else openNewPart()
                 },
-                placeholder = "Προσθήκη είδους: κωδικός, όνομα ή μοντέλο", large = true,
+                placeholder = if (expense) "Προσθήκη εξόδου: π.χ. ρεύμα, δημοτικά τέλη, ενοίκιο" else "Προσθήκη είδους: κωδικός, όνομα ή μοντέλο", large = true,
             )
-            if (search.isNotBlank()) {
+            if (expense && search.isNotBlank()) {
+                Panel(Modifier.fillMaxWidth()) {
+                    expenseNames.forEachIndexed { index, name -> ResultRow("+ $name", "", marked = index == mark.index) { addExpense(name) } }
+                }
+            } else if (search.isNotBlank()) {
                 Panel(Modifier.fillMaxWidth()) {
                     results.forEachIndexed { index, pw ->
                         val shown = if (buying) pw.part.fullCostCents else priceOf(pw.part)
@@ -137,10 +159,10 @@ fun InvoiceEditor(
                 }
             }
 
-            val columns = lineColumns(buying)
+            val columns = lineColumns(buying, expense, plusVat = draft.vatRate > 0)
             Panel(Modifier.fillMaxWidth().weight(1f)) {
                 TableHeader(columns)
-                if (draft.lines.isEmpty()) EmptyText("Δεν έχει προστεθεί κανένα είδος ακόμη.")
+                if (draft.lines.isEmpty()) EmptyText(if (expense) "Δεν έχει προστεθεί κανένα έξοδο ακόμη." else "Δεν έχει προστεθεί κανένα είδος ακόμη.")
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     draft.lines.forEachIndexed { index, line ->
                         key(line) {
@@ -227,7 +249,7 @@ fun InvoiceEditor(
     }
 
     if (confirmDelete) {
-        DeleteInvoiceDialog(buying, onConfirm = { confirmDelete = false; onDelete() }, onDismiss = { confirmDelete = false })
+        DeleteInvoiceDialog(buying, expense, onConfirm = { confirmDelete = false; onDelete() }, onDismiss = { confirmDelete = false })
     }
 }
 
@@ -261,11 +283,12 @@ private val name = TableColumn("Όνομα", weight = 1f)
 private val supplierCode = TableColumn("Κωδ. προμηθευτή", 130.dp)
 private val quantity = TableColumn("Ποσ.", 64.dp, end = true)
 private val price = TableColumn("Τιμή €", 90.dp, end = true)
+private val vat = TableColumn("ΦΠΑ %", 64.dp, end = true)
 private val total = TableColumn("Σύνολο", 90.dp, end = true)
 private val remove = TableColumn("", 28.dp)
 
-private fun lineColumns(buying: Boolean) = listOfNotNull(
-    number, name, supplierCode.takeIf { buying }, quantity, price, total, remove,
+private fun lineColumns(buying: Boolean, expense: Boolean, plusVat: Boolean) = listOfNotNull(
+    number, name, supplierCode.takeIf { buying && !expense }, quantity.takeIf { !expense }, price, vat.takeIf { buying && plusVat }, total, remove,
 )
 
 @Composable
@@ -280,7 +303,7 @@ private fun InvoiceLineRow(
     LaunchedEffect(line) {
         if (line.justAdded) {
             line.justAdded = false
-            line.qtyFocus.requestFocus()
+            if (quantity in columns) line.qtyFocus.requestFocus() else line.priceFocus.requestFocus()
         }
     }
     TableRow(height = 38.dp) {
@@ -291,23 +314,40 @@ private fun InvoiceLineRow(
                 Field(line.code, { line.code = it }, Modifier.moveFocusOnEnter(onDone), name = "Κωδικός προμηθευτή", small = true)
             }
         }
-        Cell(quantity) {
-            Field(
-                line.qty, { line.qty = it },
-                Modifier.focusRequester(line.qtyFocus).moveFocusOnEnter { line.priceFocus.requestFocus() },
-                name = "Ποσότητα", small = true, alignEnd = true,
-            )
+        if (quantity in columns) {
+            Cell(quantity) {
+                Field(
+                    line.qty, { line.qty = it },
+                    Modifier.focusRequester(line.qtyFocus).moveFocusOnEnter { line.priceFocus.requestFocus() },
+                    name = "Ποσότητα", small = true, alignEnd = true,
+                )
+            }
         }
         Cell(price) {
             Field(
                 line.price, { line.price = it },
-                Modifier.focusRequester(line.priceFocus).moveFocusOnEnter(onDone),
+                // The VAT of a part is right already, only a bill needs it checked every time.
+                Modifier.focusRequester(line.priceFocus).moveFocusOnEnter {
+                    if (vat in columns && !line.hasPart) {
+                        line.selectVat(true)
+                        line.vatFocus.requestFocus()
+                    } else onDone()
+                },
                 name = "Τιμή", small = true, alignEnd = true,
             )
         }
+        if (vat in columns) {
+            Cell(vat) {
+                Field(
+                    line.vatText, line::typeVat,
+                    Modifier.focusRequester(line.vatFocus).moveFocusOnEnter { line.selectVat(false); onDone() },
+                    name = "ΦΠΑ %", small = true, alignEnd = true,
+                )
+            }
+        }
         // The price stays as the supplier wrote it, only the total gets the VAT.
-        val vat = if (invoiceVatRate == 0) 0L else vatOf(line.totalCents, line.vatRate ?: invoiceVatRate)
-        TextCell(total, formatCents(line.totalCents + vat), bold = true)
+        val lineVat = if (invoiceVatRate == 0) 0L else vatOf(line.totalCents, line.vatRate ?: invoiceVatRate)
+        TextCell(total, formatCents(line.totalCents + lineVat), bold = true)
         Cell(remove) { RemoveButton("Αφαίρεση", onRemove) }
     }
 }
@@ -322,10 +362,10 @@ internal fun FreeLinesDialog(names: List<String>, onConfirm: () -> Unit, onDismi
 }
 
 @Composable
-internal fun DeleteInvoiceDialog(buying: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun DeleteInvoiceDialog(buying: Boolean, expense: Boolean = false, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     MessagePopup(
         "Διαγραφή τιμολογίου;",
-        (if (buying) "Τα είδη του θα αφαιρεθούν από το απόθεμα." else "Τα είδη του θα επιστρέψουν στο απόθεμα.") +
+        (if (expense) "Δεν θα μετράει πια στα έξοδα." else if (buying) "Τα είδη του θα αφαιρεθούν από το απόθεμα." else "Τα είδη του θα επιστρέψουν στο απόθεμα.") +
             " Τυχόν πληρωμές του θα παραμείνουν ως γενικές πληρωμές.",
         onDismiss,
     ) {

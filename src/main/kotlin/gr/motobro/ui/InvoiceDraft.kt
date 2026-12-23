@@ -28,6 +28,7 @@ class InvoiceLineState(
     var justAdded: Boolean = false,
     private val selling: Boolean = false,
     startRate: Int? = line.vatRate,
+    invoiceRate: Int = VAT_RATE, // for old lines that don't have their own
 ) {
     private val startPrice = if (selling) withoutVat(line.unitPriceCents, line.vatRate ?: 0) else line.unitPriceCents
 
@@ -40,8 +41,14 @@ class InvoiceLineState(
 
     val id get() = line.id
     val name get() = line.name
+    val hasPart get() = line.partId != null
     var vatRate by mutableStateOf(startRate)
         private set
+    /** What is typed for the VAT, only when buying. */
+    var vatText by mutableStateOf((startRate ?: invoiceRate).toString().let { TextFieldValue(it, TextRange(it.length)) })
+        private set
+    val vatFocus = FocusRequester()
+    val vatIsValid: Boolean get() = typedRate(vatText.text) != null
     val quantity: Int? get() = qty.text.trim().toIntOrNull()?.takeIf { it in 1..MAX_QUANTITY }
     val priceCents: Long? get() = if (price.isBlank()) null else parseEuroToCents(price)
     /** The price that gets saved. */
@@ -63,6 +70,20 @@ class InvoiceLineState(
         vatRate = if (!on) 0 else line.vatRate?.takeIf { it > 0 } ?: partRate(partId)
     }
 
+    fun typeVat(value: TextFieldValue) {
+        // Moving the cursor isn't a change, an old line keeps following its invoice.
+        if (value.text != vatText.text) vatRate = typedRate(value.text)
+        vatText = value
+    }
+
+    /** Selected only while the cursor is there, so typing replaces it. */
+    fun selectVat(on: Boolean) {
+        val end = vatText.text.length
+        vatText = vatText.copy(selection = TextRange(if (on) 0 else end, end))
+    }
+
+    private fun typedRate(text: String): Int? = text.trim().removeSuffix("%").trim().toIntOrNull()?.takeIf { it in 0..100 }
+
     fun toLine() = line.copy(quantity = quantity!!, unitPriceCents = unitCents!!, supplierCode = code.trim(), vatRate = vatRate)
 }
 
@@ -83,7 +104,7 @@ class InvoiceDraft(
     var dueDate by mutableStateOf(startDueDate?.let(::formatDate) ?: "")
     var notes by mutableStateOf(startNotes)
     var vatRate by mutableStateOf(startVatRate)
-    val lines = mutableStateListOf<InvoiceLineState>().apply { addAll(startLines.map { InvoiceLineState(it, selling = selling) }) }
+    val lines = mutableStateListOf<InvoiceLineState>().apply { addAll(startLines.map { InvoiceLineState(it, selling = selling, invoiceRate = if (startVatRate > 0) startVatRate else VAT_RATE) }) }
     val removedLineIds = mutableListOf<Long>()
 
     val netCents: Long get() = lines.sumOf { if (selling) withoutVat(it.totalCents, it.vatRate ?: 0) else it.totalCents }
@@ -122,13 +143,19 @@ class InvoiceDraft(
     val hasChanges: Boolean get() = contents() != saved
 
     private fun contents() =
-        listOf(date, number, dueDate, notes, vatRate, pickedPaid, typedPaid, lines.map { listOf(it.id, it.name, it.qty.text, it.price, it.code) })
+        listOf(date, number, dueDate, notes, vatRate, pickedPaid, typedPaid, lines.map { listOf(it.id, it.name, it.qty.text, it.price, it.code, it.vatText.text) })
 
     /** priceHasVat is only for selling, the wholesale price doesn't have it. */
     fun add(part: Part, priceCents: Long, supplierCode: String = "", priceHasVat: Boolean = true) {
         val line = InvoiceLine(null, part.id, part.name, 1, priceCents, vatRate = if (priceHasVat) part.vatRate else 0, supplierCode = supplierCode)
         val rate = if (selling && vatRate == 0) 0 else part.vatRate
         lines.add(InvoiceLineState(line, justAdded = true, selling = selling, startRate = rate))
+    }
+
+    /** Electricity, water or rent. It isn't a part, so it has no stock and the price is always typed. */
+    fun addExpense(name: String, vatRate: Int) {
+        val line = InvoiceLine(null, null, name, 1, 0, vatRate = vatRate)
+        lines.add(InvoiceLineState(line, justAdded = true).apply { price = "" })
     }
 
     /** A part from the low stock page, with the last price of this supplier if there is one. */
@@ -188,6 +215,7 @@ class InvoiceDraft(
             tooLongError("Κωδικός προμηθευτή", line.code, 64)?.let { return it }
             if (line.quantity == null) return "Η ποσότητα για «${line.name}» πρέπει να είναι αριθμός από 1 έως $MAX_QUANTITY."
             if (line.priceCents == null) return "Η τιμή για «${line.name}» δεν είναι έγκυρη (π.χ. 12,50)."
+            if (!selling && vatRate > 0 && !line.vatIsValid) return "Το ΦΠΑ για «${line.name}» πρέπει να είναι αριθμός από 0 έως 100."
         }
         if (pickedPaid == PaidChoice.PARTIAL) {
             val part = partCents

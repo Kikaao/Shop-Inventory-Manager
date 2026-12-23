@@ -7,6 +7,7 @@ data class Supplier(
     val name: String,
     val phone: String,
     val notes: String,
+    val isExpense: Boolean = false, // electricity, water, rent and not parts
 )
 
 /** What one supplier asked for a part the last time, and their code for it. */
@@ -69,12 +70,20 @@ data class SupplierLedger(
 }
 
 /** One invoice or one payment to any supplier, only for the totals. */
-data class SupplierMoney(val supplier: Supplier, val date: LocalDate, val boughtCents: Long, val paidCents: Long)
+data class SupplierMoney(
+    val supplier: Supplier,
+    val date: LocalDate,
+    val boughtCents: Long,
+    val paidCents: Long,
+    val vatCents: Long = 0, // inside boughtCents, 0 when the invoice was writen without it
+    val expenseCents: Long = 0, // shop expenses without VAT, parts count only when they are sold
+)
 
 data class SupplierInput(
     val name: String,
     val phone: String,
     val notes: String,
+    val isExpense: Boolean = false,
 )
 
 data class SupplierInvoiceInput(
