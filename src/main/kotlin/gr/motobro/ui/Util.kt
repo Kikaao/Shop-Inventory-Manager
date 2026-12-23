@@ -36,6 +36,9 @@ fun parseEuroToCents(text: String): Long? {
     return euros.ifEmpty { "0" }.toLong() * 100 + cents.padEnd(2, '0').toLong()
 }
 
+/** "24" or "24%". Null if it isn't a rate. */
+fun parseVatRate(text: String): Int? = text.trim().removeSuffix("%").trim().toIntOrNull()?.takeIf { it in 0..100 }
+
 /** An error if the text doesn't fit in its column (the limits are in Tables.kt), or null if it's ok. */
 fun tooLongError(label: String, text: String, max: Int): String? =
     if (text.trim().length > max) "Το πεδίο «$label» είναι πολύ μεγάλο (έως $max χαρακτήρες)." else null

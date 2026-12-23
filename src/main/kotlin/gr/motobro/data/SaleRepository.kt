@@ -87,7 +87,7 @@ class SaleRepository {
                 it[unitPriceCents] = line.unitPriceCents
                 it[unitCostCents] = line.unitCostCents
                 it[costVatRate] = line.costVatRate
-                it[vatRate] = vatByPart.getValue(line.partId)
+                it[vatRate] = line.vatRate ?: vatByPart.getValue(line.partId)
             }
         }
 

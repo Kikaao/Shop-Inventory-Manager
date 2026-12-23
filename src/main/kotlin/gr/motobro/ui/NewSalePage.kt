@@ -42,9 +42,10 @@ private val name = TableColumn("Ανταλλακτικό", weight = 1f)
 private val stock = TableColumn("Διαθ.", 40.dp, end = true)
 private val quantity = TableColumn("Ποσ.", 56.dp, end = true)
 private val price = TableColumn("Τιμή €", 80.dp, end = true)
+private val vat = TableColumn("ΦΠΑ %", 52.dp, end = true)
 private val lineTotal = TableColumn("Σύνολο", 84.dp, end = true)
 private val remove = TableColumn("", 28.dp)
-private val lineColumns = listOf(name, stock, quantity, price, lineTotal, remove)
+private fun lineColumns(plusVat: Boolean) = listOfNotNull(name, stock, quantity, price, vat.takeIf { plusVat }, lineTotal, remove)
 
 @Composable
 internal fun NewSalePage(
@@ -69,7 +70,7 @@ internal fun NewSalePage(
 
     // The customer is often picked after the items, so the prices have to change then too.
     val wholesale = draft.paymentType == PaymentType.CREDIT && selectedCustomer?.useWholesale == true
-    LaunchedEffect(wholesale) { lines.forEach { it.suggestPrice(wholesale) } }
+    LaunchedEffect(wholesale) { draft.followCustomer(wholesale) }
 
     val searchResults: List<PartWithFitments> = run {
         if (search.isBlank()) emptyList()
@@ -79,7 +80,7 @@ internal fun NewSalePage(
     }
 
     fun addPart(part: Part) {
-        lines.add(SaleLineState(part, wholesale))
+        lines.add(SaleLineState(draft, part, wholesale))
         search = ""
     }
 
@@ -95,9 +96,10 @@ internal fun NewSalePage(
                         partId = it.partId,
                         partName = it.name,
                         quantity = it.qty.toInt(),
-                        unitPriceCents = parseEuroToCents(it.price)!!,
+                        unitPriceCents = it.unitPriceCents!!,
                         unitCostCents = it.unitCostCents,
                         costVatRate = it.costVatRate,
+                        vatRate = it.vatRate,
                     )
                 },
             )
@@ -118,20 +120,23 @@ internal fun NewSalePage(
         }
     }
 
-    // The first Esc only clears the search. It's easy to press by mistake, so a sale with items is asked first.
+    fun goBack() {
+        if (lines.isNotEmpty()) confirmClose = true else onClose()
+    }
+
+    // The first Esc only clears the search.
     EscapeBack {
         when {
             search.isNotEmpty() -> search = ""
             customerSearch.isNotEmpty() -> customerSearch = ""
-            lines.isNotEmpty() -> confirmClose = true
-            else -> onClose()
+            else -> goBack()
         }
     }
 
     Column(Modifier.fillMaxSize()) {
         PageBar("Νέα πώληση") {
             // Not at the end, a double click on "Νέα πώληση" would land on it.
-            PlainButton("Άκυρο", onClose)
+            PlainButton("Άκυρο", ::goBack)
             Text("Ημερομηνία", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Field(draft.date, { draft.date = it }, Modifier.width(110.dp), name = "Ημερομηνία")
         }
@@ -152,16 +157,16 @@ internal fun NewSalePage(
                 if (searchResults.isNotEmpty()) {
                     Panel(Modifier.fillMaxWidth()) {
                         searchResults.forEachIndexed { index, pw ->
-                            ResultRow(pw.part.name, "απόθεμα: ${pw.part.quantity}  ·  ${formatCents(pw.part.retailPriceCents)}", marked = index == mark.index) { addPart(pw.part) }
+                            ResultRow(pw.part.name, "απόθεμα: ${pw.part.quantity}  ·  ${formatCents(pw.part.retailPriceCents)} με ΦΠΑ", marked = index == mark.index) { addPart(pw.part) }
                         }
                     }
                 }
                 Panel(Modifier.fillMaxWidth().weight(1f)) {
-                    TableHeader(lineColumns, gap = 8.dp)
+                    TableHeader(lineColumns(draft.plusVat), gap = 8.dp)
                     if (lines.isEmpty()) EmptyText("Δεν έχει προστεθεί κανένα είδος ακόμη.")
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         lines.forEach { line ->
-                            key(line) { SaleLineRow(line, available[line.partId] ?: 0, onRemove = { lines.remove(line) }) }
+                            key(line) { SaleLineRow(line, available[line.partId] ?: 0, draft.plusVat, onRemove = { lines.remove(line) }) }
                         }
                     }
                 }
@@ -186,6 +191,12 @@ internal fun NewSalePage(
                         textAlign = TextAlign.End,
                         maxLines = 1,
                     )
+                    // Above the sums, so it stays in its place when they hide.
+                    CheckRow("Προσθήκη ΦΠΑ", draft.plusVat, draft::pickVat)
+                    if (draft.plusVat) {
+                        SumRow("Καθαρή αξία", draft.netCents)
+                        SumRow("ΦΠΑ", draft.totalCents - draft.netCents)
+                    }
                     HorizontalDivider()
                     LabeledBox("Τρόπος πληρωμής") {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -231,6 +242,12 @@ internal fun NewSalePage(
 }
 
 @Composable
+private fun SumRow(label: String, cents: Long) = Row {
+    Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(formatCents(cents), color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
 private fun RowScope.PaymentChoice(text: String, type: PaymentType, draft: SaleDraft, weight: Float = 1f) {
     PlainButton(
         text,
@@ -242,7 +259,7 @@ private fun RowScope.PaymentChoice(text: String, type: PaymentType, draft: SaleD
 }
 
 @Composable
-private fun SaleLineRow(line: SaleLineState, available: Int, onRemove: () -> Unit) {
+private fun SaleLineRow(line: SaleLineState, available: Int, plusVat: Boolean, onRemove: () -> Unit) {
     TableRow(height = 52.dp, gap = 8.dp) {
         Cell(name) {
             Column {
@@ -257,6 +274,7 @@ private fun SaleLineRow(line: SaleLineState, available: Int, onRemove: () -> Uni
         )
         Cell(quantity) { Field(line.qty, { line.qty = it }, name = "Ποσότητα", small = true, alignEnd = true) }
         Cell(price) { Field(line.price, { line.price = it }, name = "Τιμή", small = true, alignEnd = true) }
+        if (plusVat) Cell(vat) { Field(line.vat, { line.vat = it }, name = "ΦΠΑ %", small = true, alignEnd = true) }
         TextCell(lineTotal, formatCents(line.lineTotalCents), bold = true)
         Cell(remove) { RemoveButton("Αφαίρεση", onRemove) }
     }
@@ -302,6 +320,7 @@ private fun validateSale(draft: SaleDraft, available: Map<Long, Int>, hasCustome
         if (qty == null || qty <= 0) return "Η ποσότητα για «${line.name}» πρέπει να είναι θετικός αριθμός."
         if (qty > stock) return "Δεν υπάρχει αρκετό απόθεμα για «${line.name}» (διαθέσιμα $stock)."
         if (line.price.isBlank() || parseEuroToCents(line.price) == null) return "Η τιμή για «${line.name}» δεν είναι έγκυρη."
+        if (line.vatRate == null) return "Το ΦΠΑ για «${line.name}» πρέπει να είναι αριθμός από 0 έως 100."
     }
     if (draft.paymentType == PaymentType.CREDIT && !hasCustomer) {
         return "Για πώληση επί πιστώσει επιλέξτε πελάτη."

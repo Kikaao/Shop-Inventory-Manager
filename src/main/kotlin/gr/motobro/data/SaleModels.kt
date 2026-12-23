@@ -40,6 +40,7 @@ data class SaleLineInput(
     val unitPriceCents: Long,
     val unitCostCents: Long,
     val costVatRate: Int? = null,
+    val vatRate: Int? = null, // inside the price, null = the rate of the part
 )
 
 data class SaleInput(

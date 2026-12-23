@@ -294,7 +294,7 @@ private val total = TableColumn("Σύνολο", 90.dp, end = true)
 private val remove = TableColumn("", 28.dp)
 
 private fun lineColumns(buying: Boolean, expense: Boolean, plusVat: Boolean) = listOfNotNull(
-    number, name, supplierCode.takeIf { buying && !expense }, quantity.takeIf { !expense }, price, vat.takeIf { buying && plusVat }, total, remove,
+    number, name, supplierCode.takeIf { buying && !expense }, quantity.takeIf { !expense }, price, vat.takeIf { plusVat }, total, remove,
 )
 
 @Composable
