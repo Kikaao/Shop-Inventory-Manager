@@ -68,11 +68,12 @@ fun CustomersScreen(vm: CustomersViewModel) {
         search = vm.query,
         onSearch = { text ->
             vm.query = text
-            // The first result opens at once, or F4 would still be for the old name.
-            vm.filteredCustomers.firstOrNull()?.takeIf { text.isNotBlank() }?.customer?.id?.let {
-                vm.keys.name.moveTo(it)
+            // The first result opens at once and with no result the old one closes, or F4 would still be for the old name.
+            if (text.isNotBlank()) {
+                val first = vm.filteredCustomers.firstOrNull()?.customer?.id
+                vm.keys.name.moveTo(first)
                 vm.keys.inHistory = false
-                vm.selectCustomer(it)
+                if (first != null) vm.selectCustomer(first) else vm.closeCustomer()
             }
         },
         searchHint = "Όνομα ή τηλέφωνο",

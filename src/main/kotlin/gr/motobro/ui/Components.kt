@@ -86,6 +86,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -216,6 +217,7 @@ fun Field(
     alignEnd: Boolean = false,
     minLines: Int = 1,
     large: Boolean = false,
+    textSize: TextUnit = if (large) 17.sp else 15.sp,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val focus = remember { MutableInteractionSource() }
@@ -249,12 +251,12 @@ fun Field(
                     if (tab) focusManager.moveFocus(if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
                     tab
                 },
-            textStyle = fieldStyle(alignEnd, large),
+            textStyle = fieldStyle(alignEnd, textSize),
             singleLine = minLines == 1,
             minLines = minLines,
             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
             interactionSource = focus,
-            decorationBox = { FieldFrame(value.isEmpty(), placeholder, focus, small, alignEnd, minLines, trailing, it, large) },
+            decorationBox = { FieldFrame(value.isEmpty(), placeholder, focus, small, alignEnd, minLines, trailing, it, large, textSize) },
         )
     }
 }
@@ -301,8 +303,8 @@ fun LabeledBox(label: String?, modifier: Modifier = Modifier, content: @Composab
 }
 
 @Composable
-private fun fieldStyle(alignEnd: Boolean, large: Boolean = false) = MaterialTheme.typography.bodyLarge.copy(
-    fontSize = if (large) 17.sp else 15.sp,
+private fun fieldStyle(alignEnd: Boolean, textSize: TextUnit = 15.sp) = MaterialTheme.typography.bodyLarge.copy(
+    fontSize = textSize,
     color = MaterialTheme.colorScheme.onSurface,
     textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
 )
@@ -318,6 +320,7 @@ private fun FieldFrame(
     trailing: (@Composable () -> Unit)?,
     textField: @Composable () -> Unit,
     large: Boolean = false,
+    textSize: TextUnit = 15.sp,
 ) {
     val colors = MaterialTheme.colorScheme
     val focused by focus.collectIsFocusedAsState()
@@ -334,7 +337,7 @@ private fun FieldFrame(
             if (empty && placeholder.isNotEmpty()) {
                 Text(
                     placeholder,
-                    fontSize = if (large) 17.sp else 15.sp,
+                    fontSize = textSize,
                     color = colors.onSurfaceVariant,
                     textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     maxLines = 1,

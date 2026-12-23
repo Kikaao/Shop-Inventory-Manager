@@ -31,8 +31,9 @@ data class InvoiceLine(
     val inSales: Boolean = false,
     val vatRate: Int? = null, // goes on top of a supplier price, is inside a customer price
     val supplierCode: String = "", // only on supplier lines
+    val discountCents: Long = 0, // only on customer lines, from their sale
 ) {
-    val totalCents: Long get() = unitPriceCents * quantity
+    val totalCents: Long get() = unitPriceCents * quantity - discountCents
 }
 
 class PartDeletedException(val partName: String) : Exception("The part was deleted: $partName")
@@ -104,6 +105,7 @@ internal fun InvoiceLineTable.saveLines(
                 it[quantity] = line.quantity
                 it[unitPriceCents] = line.unitPriceCents
                 it[vatRate] = line.vatRate
+                if (table == CustomerChargeLines) it[CustomerChargeLines.discountCents] = line.discountCents
                 if (table == SupplierInvoiceLines) it[SupplierInvoiceLines.supplierCode] = line.supplierCode
             }
             move(line.partId, line.quantity)
@@ -114,6 +116,7 @@ internal fun InvoiceLineTable.saveLines(
                 it[quantity] = line.quantity
                 it[unitPriceCents] = line.unitPriceCents
                 it[vatRate] = line.vatRate
+                if (table == CustomerChargeLines) it[CustomerChargeLines.discountCents] = line.discountCents
                 if (table == SupplierInvoiceLines) it[SupplierInvoiceLines.supplierCode] = line.supplierCode
             }
             move(before.partId, line.quantity - before.quantity)
@@ -150,6 +153,7 @@ internal fun ResultRow.toInvoiceLine(table: InvoiceLineTable) = InvoiceLine(
     inSales = table == CustomerChargeLines && this[CustomerChargeLines.saleItemId] != null,
     vatRate = this[table.vatRate],
     supplierCode = if (table == SupplierInvoiceLines) this[SupplierInvoiceLines.supplierCode] else "",
+    discountCents = if (table == CustomerChargeLines) this[CustomerChargeLines.discountCents] else 0,
 )
 
 /** Older sales don't know the VAT of their buying price, so it's saved while the invoice still has that price. */
@@ -201,6 +205,7 @@ internal fun addSaleItem(charge: Long, item: ResultRow) {
         it[quantity] = item[SaleItems.quantity]
         it[unitPriceCents] = item[SaleItems.unitPriceCents]
         it[vatRate] = item[SaleItems.vatRate]
+        it[discountCents] = item[SaleItems.discountCents]
     }
 }
 

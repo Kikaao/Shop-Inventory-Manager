@@ -28,8 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,13 +91,14 @@ internal fun NewSalePage(
     }
 
     fun submit() {
+        val discounts = draft.discounts()
         onSave(
             SaleInput(
                 dateTime = parseDate(draft.date)!!.atTime(LocalTime.now()),
                 customerId = if (draft.paymentType == PaymentType.CREDIT) selectedCustomer?.id else null,
                 paymentType = draft.paymentType,
                 notes = draft.notes.trim(),
-                lines = lines.map {
+                lines = lines.mapIndexed { index, it ->
                     SaleLineInput(
                         partId = it.partId,
                         partName = it.name,
@@ -106,6 +107,7 @@ internal fun NewSalePage(
                         unitCostCents = it.unitCostCents,
                         costVatRate = it.costVatRate,
                         vatRate = it.vatRate,
+                        discountCents = discounts[index],
                     )
                 },
             )
@@ -188,27 +190,32 @@ internal fun NewSalePage(
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Σύνολο", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Σύνολο  F7", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
                             if (draft.pieces == 1) "1 τεμάχιο" else "${draft.pieces} τεμάχια",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(
-                        formatCents(draft.totalCents),
-                        Modifier.fillMaxWidth(),
-                        fontSize = 30.sp,
-                        lineHeight = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
+                    val totalFocus = remember { FocusRequester() }
+                    val focusManager = LocalFocusManager.current
+                    Shortcut(Key.F7) {
+                        // Again from the start, so the old amount is selected.
+                        focusManager.clearFocus()
+                        totalFocus.requestFocus()
+                    }
+                    Field(
+                        draft.totalText, draft::typeTotal,
+                        Modifier.focusRequester(totalFocus),
+                        placeholder = centsToEditText(draft.fullCents), name = "Σύνολο", alignEnd = true, large = true, textSize = 28.sp,
+                        trailing = { Text("€", Modifier.padding(start = 6.dp), fontSize = 28.sp) },
                     )
+                    if (draft.discountCents > 0) SumRow("Έκπτωση από ${formatCents(draft.fullCents)}", -draft.discountCents)
                     // Above the sums, so it stays in its place when they hide.
                     CheckRow("Προσθήκη ΦΠΑ", draft.plusVat, draft::pickVat, shortcut = FKey.F6)
                     if (draft.plusVat) {
                         SumRow("Καθαρή αξία", draft.netCents)
-                        SumRow("ΦΠΑ", draft.totalCents - draft.netCents)
+                        SumRow("ΦΠΑ", draft.vatCents)
                     }
                     HorizontalDivider()
                     Shortcut(Key.F5) { draft.paymentType = PaymentType.entries[(draft.paymentType.ordinal + 1) % PaymentType.entries.size] }
@@ -350,6 +357,9 @@ private fun validateSale(draft: SaleDraft, available: Map<Long, Int>, hasCustome
         if (line.price.isBlank() || parseEuroToCents(line.price) == null) return "Η τιμή για «${line.name}» δεν είναι έγκυρη."
         if (line.vatRate == null) return "Το ΦΠΑ για «${line.name}» πρέπει να είναι αριθμός από 0 έως 100."
     }
+    val total = draft.agreedCents ?: return "Το σύνολο δεν είναι έγκυρο (π.χ. 50,00)."
+    if (total > draft.fullCents) return "Το σύνολο δεν μπορεί να είναι πάνω από ${formatCents(draft.fullCents)}. Αλλάξτε την τιμή σε κάποιο είδος."
+    if (total < draft.vatCents) return "Το σύνολο δεν μπορεί να είναι κάτω από το ΦΠΑ, ${formatCents(draft.vatCents)}."
     if (draft.paymentType == PaymentType.CREDIT && !hasCustomer) {
         return "Για πώληση επί πιστώσει επιλέξτε πελάτη."
     }

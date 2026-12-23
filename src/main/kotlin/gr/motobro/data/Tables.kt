@@ -120,6 +120,7 @@ object CustomerCharges : LongIdTable("customer_charges") {
 object CustomerChargeLines : InvoiceLineTable("customer_charge_lines") {
     val chargeId = reference("charge_id", CustomerCharges, onDelete = ReferenceOption.CASCADE)
     val saleItemId = reference("sale_item_id", SaleItems).nullable()
+    val discountCents = long("discount_cents").default(0) // same as on its sale
 }
 
 object CustomerPayments : LongIdTable("customer_payments") {
@@ -151,6 +152,8 @@ object SaleItems : LongIdTable("sale_items") {
     val unitCostCents = long("unit_cost_cents")
     val costVatRate = integer("cost_vat_rate").nullable() // VAT missing from the buying price, null = unknown
     val vatRate = integer("vat_rate").nullable() // 0 = wholesale, null = sold before rates were saved
+    // Off the whole line. The VAT stays the one of the full price, the shop pays the discount from its profit.
+    val discountCents = long("discount_cents").default(0)
 }
 
 // ---------- Misc ----------

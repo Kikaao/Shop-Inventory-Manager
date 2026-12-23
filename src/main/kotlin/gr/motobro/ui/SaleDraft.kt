@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import gr.motobro.data.Part
 import gr.motobro.data.PaymentType
+import gr.motobro.data.shareDiscount
 import gr.motobro.data.vatOf
 import gr.motobro.data.withoutVat
 import java.time.LocalDate
@@ -44,6 +45,7 @@ class SaleLineState(private val draft: SaleDraft, part: Part, wholesale: Boolean
         }
     val lineTotalCents: Long
         get() = (unitPriceCents ?: 0L) * (qty.toIntOrNull() ?: 0)
+    val netCents: Long get() = withoutVat(lineTotalCents, vatRate ?: 0)
 
     /** Follows the customer's prices, but keeps a price that was typed by hand. */
     fun suggestPrice(wholesale: Boolean) {
@@ -73,8 +75,30 @@ class SaleDraft {
         private set
     private var vatPicked = false
 
-    val totalCents: Long get() = lines.sumOf { it.lineTotalCents }
-    val netCents: Long get() = lines.sumOf { withoutVat(it.lineTotalCents, it.vatRate ?: 0) }
+    /** Before the discount. */
+    val fullCents: Long get() = lines.sumOf { it.lineTotalCents }
+    private val fullNetCents: Long get() = lines.sumOf { it.netCents }
+    /** The discount doesn't change it, it all comes out of the profit. */
+    val vatCents: Long get() = fullCents - fullNetCents
+
+    // The total that was agreed. It counts only for the total it was typed on, so an item that is added later isn't given for free.
+    private var typedTotal by mutableStateOf<String?>(null)
+    private var typedOn by mutableStateOf(0L)
+    val totalText: String get() = agreedTotal ?: centsToEditText(fullCents)
+    private val agreedTotal: String? get() = typedTotal.takeIf { typedOn == fullCents }
+
+    fun typeTotal(text: String) {
+        typedTotal = text
+        typedOn = fullCents
+    }
+
+    /** Null when what is typed isn't an amount. Empty is without a discount. */
+    val agreedCents: Long? get() = agreedTotal?.takeIf { it.isNotBlank() }.let { if (it == null) fullCents else parseEuroToCents(it) }
+    val discountCents: Long get() = (fullCents - (agreedCents ?: fullCents)).coerceIn(0, fullNetCents)
+    val totalCents: Long get() = fullCents - discountCents
+    val netCents: Long get() = fullNetCents - discountCents
+    /** The discount of each line. */
+    fun discounts(): List<Long> = shareDiscount(discountCents, lines.map { it.netCents })
     val pieces: Int get() = lines.sumOf { it.qty.toIntOrNull() ?: 0 }
 
     fun pickVat(on: Boolean) {

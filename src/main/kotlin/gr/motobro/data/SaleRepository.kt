@@ -88,6 +88,7 @@ class SaleRepository {
                 it[unitCostCents] = line.unitCostCents
                 it[costVatRate] = line.costVatRate
                 it[vatRate] = line.vatRate ?: vatByPart.getValue(line.partId)
+                it[discountCents] = line.discountCents
             }
         }
 
@@ -130,8 +131,15 @@ class SaleRepository {
             CustomerChargeLines.deleteWhere { CustomerChargeLines.saleItemId eq itemId }
             SaleItems.deleteWhere { SaleItems.id eq itemId }
         } else {
-            CustomerChargeLines.update({ CustomerChargeLines.saleItemId eq itemId }) { it[quantity] = left }
-            SaleItems.update({ SaleItems.id eq itemId }) { it[quantity] = left }
+            val discount = item.toSaleItem().afterReturn(pieces).discountCents
+            CustomerChargeLines.update({ CustomerChargeLines.saleItemId eq itemId }) {
+                it[quantity] = left
+                it[discountCents] = discount
+            }
+            SaleItems.update({ SaleItems.id eq itemId }) {
+                it[quantity] = left
+                it[discountCents] = discount
+            }
         }
         chargeId?.let { updateChargeTotal(it) }
 
@@ -177,5 +185,6 @@ class SaleRepository {
         unitCostCents = this[SaleItems.unitCostCents],
         vatRate = this[SaleItems.vatRate] ?: VAT_RATE,
         costVatRate = this[SaleItems.costVatRate],
+        discountCents = this[SaleItems.discountCents],
     )
 }

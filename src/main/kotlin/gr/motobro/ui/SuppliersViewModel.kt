@@ -87,6 +87,11 @@ class SuppliersViewModel(
         }
     }
 
+    fun closeSupplier() {
+        selectedSupplierId = null
+        ledger = null
+    }
+
     fun openNewSupplier() { supplierDialog = SupplierDialogState(editing = null) }
     fun openEditSupplier(s: SupplierWithBalance) { supplierDialog = SupplierDialogState(editing = s) }
     fun closeSupplierDialog() { supplierDialog = null }

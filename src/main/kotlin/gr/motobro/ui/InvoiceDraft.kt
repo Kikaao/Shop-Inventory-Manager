@@ -14,6 +14,7 @@ import gr.motobro.data.PaidInput
 import gr.motobro.data.Part
 import gr.motobro.data.PartOffer
 import gr.motobro.data.VAT_RATE
+import gr.motobro.data.discountFor
 import gr.motobro.data.invoiceVat
 import gr.motobro.data.vatOf
 import gr.motobro.data.withoutVat
@@ -62,7 +63,13 @@ class InvoiceLineState(
                 else -> typed + vatOf(typed, vatRate ?: 0)
             }
         }
-    val totalCents: Long get() = (unitCents ?: 0L) * (quantity ?: 0)
+    private val fullCents: Long get() = (unitCents ?: 0L) * (quantity ?: 0)
+    /** A new price is agreed again, so it doesn't keep the old discount. */
+    val discountCents: Long
+        get() = if (line.discountCents == 0L || priceCents != startPrice) 0 else discountFor(quantity ?: 0, line.discountCents, line.quantity)
+    val totalCents: Long get() = fullCents - discountCents
+    /** Only when selling. The VAT is the one of the full price, also with a discount. */
+    val netCents: Long get() = withoutVat(fullCents, vatRate ?: 0) - discountCents
 
     /** Only when selling. An old entry without a part keeps its price as it is. */
     fun switchVat(on: Boolean, partRate: (Long) -> Int) {
@@ -84,7 +91,7 @@ class InvoiceLineState(
         vatText = vatText.copy(selection = TextRange(if (on) 0 else end, end))
     }
 
-    fun toLine() = line.copy(quantity = quantity!!, unitPriceCents = unitCents!!, supplierCode = code.trim(), vatRate = vatRate)
+    fun toLine() = line.copy(quantity = quantity!!, unitPriceCents = unitCents!!, supplierCode = code.trim(), vatRate = vatRate, discountCents = discountCents)
 }
 
 /** The open invoice. Nothing goes to the database untill it's saved. */
@@ -107,7 +114,7 @@ class InvoiceDraft(
     val lines = mutableStateListOf<InvoiceLineState>().apply { addAll(startLines.map { InvoiceLineState(it, selling = selling, invoiceRate = if (selling) 0 else if (startVatRate > 0) startVatRate else VAT_RATE) }) }
     val removedLineIds = mutableListOf<Long>()
 
-    val netCents: Long get() = lines.sumOf { if (selling) withoutVat(it.totalCents, it.vatRate ?: 0) else it.totalCents }
+    val netCents: Long get() = lines.sumOf { if (selling) it.netCents else it.totalCents }
     val vatCents: Long
         get() = if (selling) lines.sumOf { it.totalCents } - netCents
         else invoiceVat(lines.map { it.vatRate to it.totalCents }, vatRate)

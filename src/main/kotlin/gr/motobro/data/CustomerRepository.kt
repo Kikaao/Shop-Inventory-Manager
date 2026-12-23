@@ -165,6 +165,7 @@ class CustomerRepository {
                 it[unitCostCents] = costs.getValue(line.partId)
                 it[costVatRate] = missingVat[line.partId to costs.getValue(line.partId)]
                 it[vatRate] = line.vatRate
+                it[discountCents] = line.discountCents
             }
             CustomerChargeLines.update({ CustomerChargeLines.id eq line.id!! }) { it[saleItemId] = item }
         }
@@ -194,6 +195,7 @@ class CustomerRepository {
             SaleItems.update({ SaleItems.id eq line[CustomerChargeLines.saleItemId]!! }) {
                 it[quantity] = line[CustomerChargeLines.quantity]
                 it[unitPriceCents] = line[CustomerChargeLines.unitPriceCents]
+                it[discountCents] = line[CustomerChargeLines.discountCents]
                 line[CustomerChargeLines.vatRate]?.let { rate -> it[vatRate] = rate }
             }
         }
@@ -207,7 +209,7 @@ class CustomerRepository {
                 Sales.deleteWhere { Sales.id eq saleId }
             } else {
                 Sales.update({ Sales.id eq saleId }) { sale ->
-                    sale[totalCents] = items.sumOf { it[SaleItems.unitPriceCents] * it[SaleItems.quantity] }
+                    sale[totalCents] = items.sumOf { it[SaleItems.unitPriceCents] * it[SaleItems.quantity] - it[SaleItems.discountCents] }
                 }
             }
         }

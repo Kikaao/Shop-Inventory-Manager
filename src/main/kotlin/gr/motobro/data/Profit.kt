@@ -55,13 +55,13 @@ fun profitOf(items: List<SaleItem>, costs: Costs): Profit = items.fold(Profit())
     sum + if (cost == null) {
         Profit(unknown = setOf(item.partName))
     } else {
-        val net = withoutVat(item.lineTotalCents, item.vatRate)
+        val net = item.lineTotalCents - item.vatCents
         Profit(cost, net - withoutVat(cost, costs.rateOf(item)), soldCents = item.lineTotalCents, soldNetCents = net)
     }
 }
 
 /** The VAT the customers paid, also for the parts that have no buying price. */
-fun salesVat(items: List<SaleItem>): Long = items.sumOf { it.lineTotalCents - withoutVat(it.lineTotalCents, it.vatRate) }
+fun salesVat(items: List<SaleItem>): Long = items.sumOf { it.vatCents }
 
 /** Rounds to the nearest cent. */
 internal fun withoutVat(cents: Long, rate: Int): Long = Math.floorDiv(cents * 200 + 100 + rate, 2L * (100 + rate))

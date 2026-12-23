@@ -167,6 +167,13 @@ private fun SaleRow(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        if (item.discountCents > 0) {
+                            Text(
+                                "έκπτωση ${formatCents(item.discountCents)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Text(formatCents(item.lineTotalCents))
                         PlainButton("Επιστροφή", { returning = item }, small = true)
                     }
@@ -210,7 +217,7 @@ private fun ReturnDialog(item: SaleItem, isLastItem: Boolean, onConfirm: (Int) -
             isLastItem && pieces == item.quantity ->
                 Text("Αξία ${formatCents(item.lineTotalCents)}. Δεν μένει άλλο είδος, οπότε η πώληση θα ακυρωθεί.")
             else ->
-                Text("Αξία ${formatCents(item.unitPriceCents * pieces)}. Θα αφαιρεθεί από την πώληση και το είδος θα γυρίσει στο απόθεμα.")
+                Text("Αξία ${formatCents(item.lineTotalCents - item.afterReturn(pieces).lineTotalCents)}. Θα αφαιρεθεί από την πώληση και το είδος θα γυρίσει στο απόθεμα.")
         }
     }
 }

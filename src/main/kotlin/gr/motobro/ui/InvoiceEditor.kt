@@ -335,7 +335,7 @@ private fun InvoiceLineRow(
     }
     TableRow(height = 38.dp, onRemove = { onRemove(); onDone() }) {
         TextCell(number, "${index + 1}", quiet = true)
-        TextCell(name, line.name)
+        TextCell(name, if (line.discountCents > 0) "${line.name}  (έκπτωση ${formatCents(line.discountCents)})" else line.name)
         if (supplierCode in columns) {
             Cell(supplierCode) {
                 Field(line.code, { line.code = it }, Modifier.moveFocusOnEnter(onDone), name = "Κωδικός προμηθευτή", small = true)

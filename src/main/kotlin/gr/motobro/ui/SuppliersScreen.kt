@@ -71,11 +71,12 @@ fun SuppliersScreen(vm: SuppliersViewModel) {
         search = vm.query,
         onSearch = { text ->
             vm.query = text
-            // The first result opens at once, or F4 would still be for the old name.
-            vm.filteredSuppliers.firstOrNull()?.takeIf { text.isNotBlank() }?.supplier?.id?.let {
-                vm.keys.name.moveTo(it)
+            // The first result opens at once and with no result the old one closes, or F4 would still be for the old name.
+            if (text.isNotBlank()) {
+                val first = vm.filteredSuppliers.firstOrNull()?.supplier?.id
+                vm.keys.name.moveTo(first)
                 vm.keys.inHistory = false
-                vm.selectSupplier(it)
+                if (first != null) vm.selectSupplier(first) else vm.closeSupplier()
             }
         },
         searchHint = "Αναζήτηση προμηθευτή",

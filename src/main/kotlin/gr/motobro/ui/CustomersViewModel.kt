@@ -85,6 +85,11 @@ class CustomersViewModel(
         }
     }
 
+    fun closeCustomer() {
+        selectedCustomerId = null
+        ledger = null
+    }
+
     fun openNewCustomer() { customerDialog = CustomerDialogState(editing = null) }
     fun openEditCustomer(c: CustomerWithBalance) { customerDialog = CustomerDialogState(editing = c) }
     fun closeCustomerDialog() { customerDialog = null }
