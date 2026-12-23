@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import gr.motobro.data.Backup
+import gr.motobro.data.ErrorLog
 import gr.motobro.data.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ class BackupViewModel(
             autoBackupFailed = false
             status = "Το αντίγραφο δημιουργήθηκε: ${file.name}"
         } catch (e: Exception) {
+            ErrorLog.write(e)
             isError = true
             status = "Σφάλμα κατά τη δημιουργία αντιγράφου: ${e.message}"
         } finally {
@@ -74,7 +76,8 @@ class BackupViewModel(
             try {
                 Backup.autoBackupTo(File(folder))
                 settings.set(SettingsRepository.LAST_BACKUP, formatDateTime(LocalDateTime.now()))
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ErrorLog.write(e)
                 // A missing USB drive shouldn't block startup, but the owner must know there's no new backup.
                 autoBackupFailed = true
                 isError = true

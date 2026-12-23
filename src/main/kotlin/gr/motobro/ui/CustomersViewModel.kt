@@ -72,17 +72,19 @@ class CustomersViewModel(
     fun refresh() = scope.launch {
         allCustomers = repo.listActiveWithBalance()
         loading = false
-        selectedCustomerId?.let { ledger = repo.getLedger(it) }
+        selectedCustomerId?.let { loadLedger(it) }
+    }
+
+    private suspend fun loadLedger(id: Long) {
+        val found = repo.getLedger(id)
+        // The arrows can already be on another name.
+        if (selectedCustomerId == id) ledger = found
     }
 
     fun selectCustomer(id: Long) {
         selectedCustomerId = id
         draftError = null
-        scope.launch {
-            val found = repo.getLedger(id)
-            // The arrows can already be on another name.
-            if (selectedCustomerId == id) ledger = found
-        }
+        scope.launch { loadLedger(id) }
     }
 
     fun closeCustomer() {
@@ -115,12 +117,15 @@ class CustomersViewModel(
 
     /** Starts with VAT for retail, or a price that has it inside would be charged without it. Wholesale starts without. */
     fun openNewInvoice() {
-        val wholesale = ledger?.customer?.useWholesale ?: return
+        // Not from the ledger, right after an arrow it can still be the one of the name before.
+        val wholesale = allCustomers.firstOrNull { it.customer.id == selectedCustomerId }?.customer?.useWholesale ?: return
         show(InvoiceDraft(id = null, startDate = LocalDate.now(), startVatRate = if (wholesale) 0 else VAT_RATE, selling = true))
     }
 
     fun open(item: CustomerChargeWithStatus) {
         val charge = item.charge
+        // The history can still be the one of the name before.
+        if (charge.customerId != selectedCustomerId) return
         show(
             InvoiceDraft(
                 id = charge.id,

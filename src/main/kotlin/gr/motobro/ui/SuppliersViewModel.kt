@@ -74,17 +74,19 @@ class SuppliersViewModel(
     fun refresh() = scope.launch {
         allSuppliers = repo.listActiveWithBalance()
         loading = false
-        selectedSupplierId?.let { ledger = repo.getLedger(it) }
+        selectedSupplierId?.let { loadLedger(it) }
+    }
+
+    private suspend fun loadLedger(id: Long) {
+        val found = repo.getLedger(id)
+        // The arrows can already be on another name.
+        if (selectedSupplierId == id) ledger = found
     }
 
     fun selectSupplier(id: Long) {
         selectedSupplierId = id
         draftError = null
-        scope.launch {
-            val found = repo.getLedger(id)
-            // The arrows can already be on another name.
-            if (selectedSupplierId == id) ledger = found
-        }
+        scope.launch { loadLedger(id) }
     }
 
     fun closeSupplier() {
@@ -115,9 +117,12 @@ class SuppliersViewModel(
         refresh()
     }
 
-    fun openNewInvoice() = scope.launch {
-        val id = selectedSupplierId ?: return@launch
-        show(emptyDraft(id))
+    fun openNewInvoice() {
+        val id = selectedSupplierId ?: return
+        scope.launch {
+            val newDraft = emptyDraft(id)
+            if (selectedSupplierId == id) show(newDraft)
+        }
     }
 
     /** From the low stock page: an invoice that already has these parts, with the pieces to order. */
@@ -129,12 +134,12 @@ class SuppliersViewModel(
             val offer = offers[part.id].orEmpty().firstOrNull { it.supplier.id == supplierId }
             newDraft.addOrdered(part, offer)
         }
-        show(newDraft)
+        if (selectedSupplierId == supplierId) show(newDraft)
     }
 
     private suspend fun emptyDraft(supplierId: Long): InvoiceDraft {
         val fresh = repo.getLedger(supplierId)
-        ledger = fresh
+        if (selectedSupplierId == supplierId) ledger = fresh
         // Most suppliers write their prices the same way every time, so the VAT starts like the last invoice.
         val firstRate = if (fresh.supplier.isExpense) VAT_RATE else 0
         return InvoiceDraft(id = null, startDate = LocalDate.now(), startVatRate = fresh.invoices.firstOrNull()?.invoice?.vatRate ?: firstRate)
@@ -142,6 +147,8 @@ class SuppliersViewModel(
 
     fun open(item: SupplierInvoiceWithStatus) {
         val invoice = item.invoice
+        // The history can still be the one of the name before.
+        if (invoice.supplierId != selectedSupplierId) return
         show(
             InvoiceDraft(
                 id = invoice.id,

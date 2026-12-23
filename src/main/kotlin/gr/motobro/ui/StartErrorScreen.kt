@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import gr.motobro.data.Backup
 import gr.motobro.data.Db
+import gr.motobro.data.ErrorLog
 import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
@@ -53,6 +54,7 @@ fun StartErrorScreen(error: Exception, onRetry: () -> Unit) {
                                 Backup.restore(file)
                                 onRetry()
                             } catch (e: Exception) {
+                                ErrorLog.write(e)
                                 restoreError = "Η επαναφορά δεν έγινε. Ελέγξτε ότι διαλέξατε αντίγραφο του MotoBro. (${e.message})"
                             }
                         }

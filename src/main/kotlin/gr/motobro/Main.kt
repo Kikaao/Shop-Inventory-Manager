@@ -53,6 +53,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import gr.motobro.data.CustomerRepository
 import gr.motobro.data.Db
+import gr.motobro.data.ErrorLog
 import gr.motobro.data.Part
 import gr.motobro.data.PartRepository
 import gr.motobro.data.SaleRepository
@@ -100,6 +101,8 @@ enum class Section(val label: String, val icon: ImageVector) {
 }
 
 fun main() {
+    // What nobody else catches, also when it closes the window.
+    Thread.setDefaultUncaughtExceptionHandler { _, e -> ErrorLog.write(e) }
     val firstError = openDb()
     application {
         var startError by remember { mutableStateOf(firstError) }
@@ -125,7 +128,7 @@ private fun openDb(): Exception? = try {
     Db.init()
     null
 } catch (e: Exception) {
-    e.printStackTrace()
+    ErrorLog.write(e)
     e
 }
 
@@ -136,7 +139,7 @@ fun App(closing: Boolean = false, onStay: () -> Unit = {}, onExit: () -> Unit = 
     // One failed action shows a message, instead of closing the app or blocking the next ones.
     val scope = remember {
         windowScope + SupervisorJob(windowScope.coroutineContext[Job]) + CoroutineExceptionHandler { _, e ->
-            e.printStackTrace()
+            ErrorLog.write(e)
             failure = e
         }
     }
