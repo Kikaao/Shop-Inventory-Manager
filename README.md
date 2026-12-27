@@ -2,7 +2,7 @@
 
 An offline Windows desktop app for a small shop: stock, supplier and customer invoices, sales and daily takings in one place.
 
-It was made for a motorcycle spare parts shop, to replace an old Windows XP program. The app calls itself **MotoBro** and its screens are in Greek. Everything runs on one computer: no internet, no account, no cloud.
+It was made for a motorcycle spare parts shop. The app calls itself **MotoBro** and its screens are in Greek. Everything runs on one computer: no internet, no account, no cloud.
 
 ![Parts list](docs/parts.png)
 
